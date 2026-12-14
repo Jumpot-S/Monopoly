@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>เศรษฐีปีใหม่ ฉบับครอบครัว</title>
+  <meta name="description" content="เกมเศรษฐีฉลองปีใหม่ สะสมความทรงจำกับครอบครัว เล่นได้ทั้งคอมและมือถือ">
+  <meta name="theme-color" content="#14163a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="เศรษฐีปีใหม่">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <main id="home" class="screen">
+    <div class="hero">
+      <div class="hero-icon">🎆</div>
+      <h1>เศรษฐีปีใหม่</h1>
+      <p class="sub">ฉลองปีใหม่สุขสันต์ รวมพลังครอบครัว</p>
+      <p id="countdown" class="countdown"></p>
+    </div>
+    <div class="menu">
+      <button id="btn-continue" class="btn primary" hidden>▶ เล่นต่อเกมเดิม</button>
+      <button id="btn-new" class="btn primary">🎉 เริ่มเกมใหม่</button>
+      <button id="btn-rules" class="btn">📖 วิธีเล่น</button>
+      <button id="btn-names" class="btn">✏️ ตั้งชื่อช่องของบ้านเรา</button>
+      <button id="btn-install" class="btn">📲 ติดตั้งเป็นแอป</button>
+    </div>
+  </main>
+
+  <main id="setup" class="screen" hidden>
+    <form id="setup-form" class="panel">
+      <h2>ใครเล่นบ้าง?</h2>
+      <div id="player-rows"></div>
+      <button type="button" id="btn-add" class="btn small">+ เพิ่มผู้เล่น</button>
+      <h2>จบเกมเมื่อไร?</h2>
+      <label class="field">จำนวนรอบ
+        <select name="rounds"><option>6</option><option>8</option><option selected>10</option><option>15</option><option value="0">ไม่จำกัด</option></select>
+      </label>
+      <label class="field">หรือมีคนสะสมแต้มรวมครบ
+        <select name="target"><option value="3500">3,500 (จบไว)</option><option value="4000" selected>4,000</option><option value="5000">5,000</option><option value="0">ไม่ใช้</option></select>
+      </label>
+      <label class="field">หรือจับเวลา
+        <select name="minutes"><option value="0" selected>ไม่จับเวลา</option><option value="30">30 นาที</option><option value="45">45 นาที</option><option value="60">60 นาที</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="missions" checked> เปิดการ์ดภารกิจปาร์ตี้ (ช่องลานเคานต์ดาวน์)</label>
+      <p id="setup-error" class="error" role="alert"></p>
+      <div class="row">
+        <button type="button" class="btn" data-home>กลับ</button>
+        <button type="submit" class="btn primary grow">ทอยเลย!</button>
+      </div>
+    </form>
+  </main>
+
+  <main id="game" class="screen" hidden>
+    <header class="topbar">
+      <button id="btn-menu" class="icon-btn" aria-label="เมนู">☰</button>
+      <span id="status"></span>
+      <button id="btn-sound" class="icon-btn" aria-label="เสียง">🔊</button>
+      <button id="btn-full" class="icon-btn" aria-label="เต็มจอ">⛶</button>
+    </header>
+    <div class="layout">
+      <div class="board-wrap">
+        <div id="board">
+          <section id="center" aria-live="polite">
+            <div id="turn-name"></div>
+            <div id="dice"><span class="die"></span><span class="die"></span></div>
+            <p id="where"></p>
+            <p id="message"></p>
+            <div id="actions"></div>
+          </section>
+          <div id="tokens"></div>
+        </div>
+      </div>
+      <aside>
+        <ol id="players"></ol>
+        <details id="log-box"><summary>เหตุการณ์ล่าสุด</summary><ul id="log"></ul></details>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+
+  <script src="js/data.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
