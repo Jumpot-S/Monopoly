@@ -1,54 +1,86 @@
 // รัน: node tests/engine.test.js
 const assert = require('assert');
 const G = require('../js/game.js');
-const { TILES, MISSIONS, GIFTS, FATES } = require('../js/data.js');
+const { TILES, LUCKS, FATES } = require('../js/data.js');
 
-assert.strictEqual(TILES.length, 36);
-assert.deepStrictEqual([0, 9, 18, 27].map((i) => TILES[i].type), ['go', 'dish', 'park', 'goto']);
-assert.strictEqual(TILES.filter((t) => t.type === 'prop').length, 24);
-assert.strictEqual(GIFTS.length, 16);
+assert.strictEqual(TILES.length, 40);
+assert.deepStrictEqual([0, 10, 20, 30].map((i) => TILES[i].type), ['go', 'jail', 'park', 'goto']);
+assert.strictEqual(TILES.filter((t) => t.type === 'prop').length, 22);
+assert.strictEqual(TILES.filter((t) => t.type === 'station').length, 4);
+assert.strictEqual(LUCKS.length, 16);
 assert.strictEqual(FATES.length, 16);
-assert.strictEqual(MISSIONS.length, 20);
 
 const two = [{ name: 'ก' }, { name: 'ข' }];
 
-// ซื้อและจ่ายค่าเยี่ยมชม
+// ซื้อ อัปเกรด จ่ายค่าผ่านทาง
 let s = G.newGame(two);
 G.roll(s, [1, 2]);
 assert.strictEqual(s.phase, 'buy');
 G.buy(s);
-assert.strictEqual(s.players[0].cash, 2000 - TILES[3].price);
+assert.strictEqual(s.players[0].cash, 11400);
+assert.strictEqual(G.canBuild(s, 3), false, 'เพิ่งซื้อ ยังสร้างไม่ได้');
+s.owned[1] = { owner: 0, level: 0 };
+assert.strictEqual(G.build(s, 3), true, 'ครบสีแล้วสร้างได้');
 G.endTurn(s);
 G.roll(s, [1, 2]);
-assert.ok(s.players[1].cash < 2000);
+assert.strictEqual(s.players[1].cash, 12000 - G.rentTable(3)[1]);
 
-// ห้องล้างจาน
+// ผ่านจุดเริ่มต้น และติดคุก
 s = G.newGame(two);
-s.players[0].pos = 24;
+s.players[0].pos = 39;
 G.roll(s, [1, 2]);
-assert.strictEqual(s.players[0].pos, 9);
+assert.ok(s.players[0].cash >= 12000 + G.GO_BONUS - 600);
+s = G.newGame(two);
+s.players[0].pos = 27;
+G.roll(s, [1, 2]);
 assert.strictEqual(s.players[0].jail, 1);
 
+// ล้มละลาย: ที่ดินตกเป็นของเจ้าหนี้
+s = G.newGame(two);
+s.owned[39] = { owner: 1, level: 4 };
+s.owned[1] = { owner: 0, level: 0 };
+s.players[0].pos = 36;
+s.players[0].cash = 100;
+G.roll(s, [1, 2]);
+assert.strictEqual(s.phase, 'debt');
+assert.strictEqual(G.canRaise(s), false);
+G.autoSettle(s);
+assert.ok(s.players[0].out);
+assert.strictEqual(s.owned[1].owner, 1);
+G.endTurn(s);
+assert.strictEqual(s.phase, 'over');
+assert.strictEqual(s.winner, 1);
+
 // จำลองเกมเต็ม
-let turnsTotal = 0;
-const reasons = {};
-const N = 3000;
-for (let g = 0; g < N; g++) {
-  s = G.newGame(Array.from({ length: 2 + (g % 5) }, (_, i) => ({ name: 'P' + i })));
+function play(players, opt) {
+  const g = G.newGame(Array.from({ length: players }, (_, i) => ({ name: 'P' + i })), opt);
   let steps = 0;
-  while (s.phase !== 'over') {
-    assert.ok(++steps < 5000, 'เกมไม่จบ');
-    if (s.phase === 'roll') {
-      if (G.cur(s).jail && Math.random() < 0.3) G.leaveDish(s, 'sing');
-      G.roll(s);
-      turnsTotal++;
-    } else if (s.phase === 'buy') (G.cur(s).cash - TILES[G.cur(s).pos].price > 200 ? G.buy(s) : G.skip(s));
-    else if (s.phase === 'upgrade') G.upgrade(s);
-    else if (s.phase === 'card' || s.phase === 'mission') G.resolveCard(s, { success: Math.random() < 0.8, target: 0 });
-    else G.endTurn(s);
-    for (const p of s.players) assert.ok(p.cash >= 0 && Number.isFinite(p.cash));
+  while (g.phase !== 'over') {
+    assert.ok(++steps < 30000, 'เกมไม่จบ');
+    const p = G.cur(g);
+    if (g.phase === 'roll' || g.phase === 'end') {
+      G.propsOf(g, p.id).forEach((i) => { if (p.cash - G.buildCost(i) > 2000) G.build(g, i); });
+    }
+    if (g.phase === 'roll') {
+      if (p.jail && p.cash > 3000) G.leaveJail(g, 'pay');
+      G.roll(g);
+    } else if (g.phase === 'buy') (p.cash - TILES[p.pos].price >= 1000 ? G.buy(g) : G.skip(g));
+    else if (g.phase === 'card') G.resolveCard(g);
+    else if (g.phase === 'debt') G.autoSettle(g);
+    else G.endTurn(g);
+    for (const q of g.players) assert.ok(q.cash >= 0 && Number.isFinite(q.cash), 'เงินผิดปกติ ' + q.cash);
+    for (const i in g.owned) assert.ok(!g.players[g.owned[i].owner].out);
   }
-  const key = s.reason.includes('รอบ') ? 'rounds' : 'target';
-  reasons[key] = (reasons[key] || 0) + 1;
+  return g;
 }
-console.log('ผ่านทั้งหมด', { เกม: N, ทอยเฉลี่ย: Math.round(turnsTotal / N), จบด้วย: reasons });
+for (const rounds of [20, 300]) {
+  for (const n of [2, 4, 6]) {
+    let bust = 0, round = 0;
+    for (let k = 0; k < 500; k++) {
+      const g = play(n, { rounds, minutes: 0 });
+      bust += g.reason.includes('ล้มละลาย'); round += g.round;
+    }
+    console.log({ จำกัดรอบ: rounds, คน: n, จบเพราะล้มละลาย: bust / 500, รอบเฉลี่ย: Math.round(round / 500) });
+  }
+}
+console.log('ผ่านทั้งหมด');

@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>เศรษฐีปีใหม่ ฉบับครอบครัว</title>
-  <meta name="description" content="เกมเศรษฐีฉลองปีใหม่ สะสมความทรงจำกับครอบครัว เล่นได้ทั้งคอมและมือถือ">
-  <meta name="theme-color" content="#14163a">
+  <title>เกมเศรษฐี</title>
+  <meta name="description" content="เกมเศรษฐีกระดาน ซื้อที่ดิน อัปเกรดตึก เปิดการ์ด เล่นได้ทั้งคอมและมือถือ">
+  <meta name="theme-color" content="#3b2417">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="เศรษฐีปีใหม่">
+  <meta name="apple-mobile-web-app-title" content="เกมเศรษฐี">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
@@ -19,16 +19,15 @@
 
   <main id="home" class="screen">
     <div class="hero">
-      <div class="hero-icon">🎆</div>
-      <h1>เศรษฐีปีใหม่</h1>
-      <p class="sub">ฉลองปีใหม่สุขสันต์ รวมพลังครอบครัว</p>
-      <p id="countdown" class="countdown"></p>
+      <div class="hero-icon" id="hero-art"></div>
+      <h1>เกมเศรษฐี</h1>
+      <p class="sub">ซื้อที่ดิน สร้างตึก เปิดการ์ด ใครจะรวยที่สุด</p>
     </div>
     <div class="menu">
       <button id="btn-continue" class="btn primary" hidden>▶ เล่นต่อเกมเดิม</button>
       <button id="btn-new" class="btn primary">🎉 เริ่มเกมใหม่</button>
       <button id="btn-rules" class="btn">📖 วิธีเล่น</button>
-      <button id="btn-names" class="btn">✏️ ตั้งชื่อช่องของบ้านเรา</button>
+      <button id="btn-names" class="btn">✏️ ตั้งชื่อที่ดินเอง</button>
       <button id="btn-install" class="btn">📲 ติดตั้งเป็นแอป</button>
     </div>
   </main>
@@ -38,17 +37,17 @@
       <h2>ใครเล่นบ้าง?</h2>
       <div id="player-rows"></div>
       <button type="button" id="btn-add" class="btn small">+ เพิ่มผู้เล่น</button>
-      <h2>จบเกมเมื่อไร?</h2>
-      <label class="field">จำนวนรอบ
-        <select name="rounds"><option>6</option><option>8</option><option selected>10</option><option>15</option><option value="0">ไม่จำกัด</option></select>
+      <h2>กติกา</h2>
+      <label class="field">จบเกมเมื่อ
+        <select name="limit">
+          <option value="m30">ครบ 30 นาที</option><option value="m45" selected>ครบ 45 นาที</option><option value="m60">ครบ 60 นาที</option>
+          <option value="r20">ครบ 20 รอบ</option><option value="0">เหลือคนเดียว (คลาสสิก)</option>
+        </select>
       </label>
-      <label class="field">หรือมีคนสะสมแต้มรวมครบ
-        <select name="target"><option value="3500">3,500 (จบไว)</option><option value="4000" selected>4,000</option><option value="5000">5,000</option><option value="0">ไม่ใช้</option></select>
+      <label class="field">เงินเริ่มต้น
+        <select name="cash"><option value="8000">฿8,000</option><option value="12000" selected>฿12,000</option><option value="20000">฿20,000</option></select>
       </label>
-      <label class="field">หรือจับเวลา
-        <select name="minutes"><option value="0" selected>ไม่จับเวลา</option><option value="30">30 นาที</option><option value="45">45 นาที</option><option value="60">60 นาที</option></select>
-      </label>
-      <label class="check"><input type="checkbox" name="missions" checked> เปิดการ์ดภารกิจปาร์ตี้ (ช่องลานเคานต์ดาวน์)</label>
+      <label class="check"><input type="checkbox" name="jackpot" checked> ภาษีและค่าปรับเข้ากองกลาง ตกจอดฟรีรับทั้งหมด</label>
       <p id="setup-error" class="error" role="alert"></p>
       <div class="row">
         <button type="button" class="btn" data-home>กลับ</button>
@@ -68,6 +67,7 @@
       <div class="board-wrap">
         <div id="board">
           <section id="center" aria-live="polite">
+            <div class="decks" aria-hidden="true"><span class="deck luck">❓<small>เสี่ยงโชค</small></span><span id="pot"></span><span class="deck fate">💌<small>ดวงชะตา</small></span></div>
             <div id="turn-name"></div>
             <div id="dice"><span class="die"></span><span class="die"></span></div>
             <p id="where"></p>
@@ -75,9 +75,11 @@
             <div id="actions"></div>
           </section>
           <div id="tokens"></div>
+          <div id="floats" aria-live="polite"></div>
         </div>
       </div>
       <aside>
+        <button type="button" id="btn-lands" class="btn">📜 โฉนดของฉัน / สร้างตึก</button>
         <ol id="players"></ol>
         <details id="log-box"><summary>เหตุการณ์ล่าสุด</summary><ul id="log"></ul></details>
       </aside>
@@ -86,6 +88,7 @@
 
   <dialog id="dialog"><div id="dialog-body"></div></dialog>
 
+  <script src="js/art.js"></script>
   <script src="js/data.js"></script>
   <script src="js/game.js"></script>
   <script src="js/ui.js"></script>

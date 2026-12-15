@@ -1,12 +1,16 @@
 /* เอนจินกติกา ไม่ยุ่งกับหน้าจอ สถานะทั้งหมดเป็น JSON จึงบันทึก/โหลดได้ */
 (function (root) {
   const D = typeof module !== 'undefined' ? require('./data.js') : root.DATA;
-  const { TILES, GIFTS, FATES, MISSIONS } = D;
+  const { TILES, LUCKS, FATES } = D;
 
-  const START_BONUS = 300;
-  const DISH_FEE = 100;
-  const MAX_LEVEL = 3;
-  const DISH = TILES.findIndex((t) => t.type === 'dish');
+  const GO_BONUS = 1500;
+  const BAIL = 500;
+  const MAX_LEVEL = 4;
+  const LEVEL_NAMES = ['ที่ดิน', 'บ้าน', 'ตึกแถว', 'คอนโด', 'โรงแรม'];
+  const RENT = [0.1, 0.5, 1.5, 3.2, 5]; // สัดส่วนของราคาที่ดิน ตามระดับ
+  const STATION_RENT = [0, 250, 500, 1000, 2000];
+  const JAIL = TILES.findIndex((t) => t.type === 'jail');
+  const DEFAULTS = { startCash: 12000, rounds: 0, minutes: 45, jackpot: true };
 
   const rand = (n) => Math.floor(Math.random() * n);
   function shuffle(n) {
@@ -18,179 +22,270 @@
     return a;
   }
 
-  const DEFAULTS = { startCash: 2000, rounds: 10, target: 4000, minutes: 0, missions: true };
-
   function newGame(players, options = {}, now = Date.now()) {
     const opt = { ...DEFAULTS, ...options };
     return {
       opt,
       players: players.map((p, id) => ({
-        id, name: p.name, token: p.token, color: p.color, bot: !!p.bot,
-        cash: opt.startCash, pos: 0, jail: 0, passes: 0,
+        id, name: p.name, color: p.color, bot: !!p.bot,
+        cash: opt.startCash, pos: 0, jail: 0, passes: 0, out: false,
       })),
       owned: {}, // ช่อง -> { owner, level }
-      turn: 0,
-      round: 1,
-      phase: 'roll', // roll | buy | upgrade | card | mission | end | over
-      dice: [1, 1],
-      card: null,
-      decks: { gift: [], fate: [], mission: [] },
-      log: [],
-      startedAt: now,
-      winner: null,
-      reason: '',
+      turn: 0, round: 1, pot: 0,
+      phase: 'roll', // roll | buy | card | debt | end | over
+      dice: [1, 1], doubles: 0, again: false, canBuild: null,
+      card: null, debt: null,
+      decks: { luck: [], fate: [] },
+      log: [], startedAt: now, winner: null, reason: '',
     };
   }
 
   const cur = (s) => s.players[s.turn];
-  const log = (s, msg) => { s.log.unshift(msg); if (s.log.length > 60) s.log.pop(); };
+  const active = (s) => s.players.filter((p) => !p.out);
+  const log = (s, msg) => { s.log.unshift(msg); if (s.log.length > 80) s.log.pop(); };
+  const baht = (n) => '฿' + Math.round(n).toLocaleString('en-US');
 
-  function propsOf(s, id) {
-    return Object.keys(s.owned).map(Number).filter((i) => s.owned[i].owner === id);
-  }
-  function hasSet(s, id, group) {
-    return TILES.every((t, i) => t.group !== group || (s.owned[i] && s.owned[i].owner === id));
-  }
-  const upgradeCost = (i) => Math.round(TILES[i].price / 20) * 10;
-  function rentOf(s, i) {
+  const propsOf = (s, id) => Object.keys(s.owned).map(Number).filter((i) => s.owned[i].owner === id);
+  const hasSet = (s, id, group) => TILES.every((t, i) => t.group !== group || s.owned[i]?.owner === id);
+  const buildCost = (i) => Math.round(TILES[i].price / 200) * 100;
+  const rentTable = (i) => RENT.map((m) => Math.round((TILES[i].price * m) / 10) * 10);
+
+  function rentOf(s, i, dice = s.dice) {
+    const t = TILES[i];
     const own = s.owned[i];
-    const base = Math.round(TILES[i].price / 50) * 10; // ~20% ของราคา
-    const mult = [1, 2, 3, 4.5][own.level];
-    const set = hasSet(s, own.owner, TILES[i].group) ? 1.5 : 1;
-    return Math.round((base * mult * set) / 10) * 10;
-  }
-  function worth(s, id) {
-    return s.players[id].cash + propsOf(s, id).reduce(
-      (sum, i) => sum + TILES[i].price + s.owned[i].level * upgradeCost(i), 0);
-  }
-  const ranking = (s) => s.players.map((p) => ({ p, worth: worth(s, p.id) }))
-    .sort((a, b) => b.worth - a.worth || b.p.cash - a.p.cash);
-
-  function poorest(s, exceptId) {
-    return s.players.filter((p) => p.id !== exceptId).sort((a, b) => a.cash - b.cash)[0];
+    const count = TILES.filter((x, j) => x.type === t.type && s.owned[j]?.owner === own.owner).length;
+    if (t.type === 'station') return STATION_RENT[count];
+    if (t.type === 'util') return (dice[0] + dice[1]) * (count > 1 ? 100 : 40);
+    const base = rentTable(i)[own.level];
+    return own.level === 0 && hasSet(s, own.owner, t.group) ? base * 2 : base;
   }
 
-  // จ่ายแต้ม: ถ้าไม่พอจะขายคืนครึ่งราคาอัตโนมัติ ไม่มีใครตกรอบ
-  function pay(s, p, amount, to) {
+  // มูลค่ารวม ใช้ตัดสินผู้ชนะ
+  const worth = (s, id) => s.players[id].cash + propsOf(s, id).reduce(
+    (sum, i) => sum + TILES[i].price + s.owned[i].level * buildCost(i), 0);
+  // เงินที่หาได้ถ้าขายทุกอย่าง (ขายคืนครึ่งราคา)
+  const liquid = (s, id) => s.players[id].cash + (worth(s, id) - s.players[id].cash) / 2;
+  const ranking = (s) => s.players.map((p) => ({ p, worth: p.out ? 0 : worth(s, p.id) }))
+    .sort((a, b) => Number(a.p.out) - Number(b.p.out) || b.worth - a.worth);
+
+  function canBuild(s, i) {
+    const own = s.owned[i];
+    const p = cur(s);
+    return !!own && own.owner === p.id && TILES[i].type === 'prop' && own.level < MAX_LEVEL &&
+      (s.phase === 'roll' || s.phase === 'end') && p.cash >= buildCost(i) &&
+      (s.canBuild === i || hasSet(s, p.id, TILES[i].group));
+  }
+  function build(s, i) {
+    if (!canBuild(s, i)) return false;
+    const p = cur(s);
+    p.cash -= buildCost(i);
+    s.owned[i].level++;
+    if (s.canBuild === i) s.canBuild = null;
+    log(s, `🏗️ ${p.name} สร้าง${LEVEL_NAMES[s.owned[i].level]}ที่${TILES[i].name}`);
+    return true;
+  }
+
+  // ขายตึกก่อน ถ้าไม่มีตึกจึงขายที่ดิน
+  function sellOne(s, p, i) {
+    const own = s.owned[i];
+    if (!own || own.owner !== p.id) return false;
+    if (own.level > 0) {
+      p.cash += buildCost(i) / 2;
+      own.level--;
+      log(s, `${p.name} ขายตึกที่${TILES[i].name}`);
+    } else {
+      p.cash += TILES[i].price / 2;
+      delete s.owned[i];
+      log(s, `${p.name} ขายโฉนด${TILES[i].name}คืนธนาคาร`);
+    }
+    return true;
+  }
+  function sell(s, i) {
+    if (!['roll', 'end', 'debt', 'buy'].includes(s.phase)) return false;
+    return sellOne(s, cur(s), i);
+  }
+  function autoRaise(s, p, amount) {
     while (p.cash < amount) {
       const mine = propsOf(s, p.id).sort((a, b) => TILES[a].price - TILES[b].price);
-      if (!mine.length) break;
-      const up = mine.find((i) => s.owned[i].level > 0);
-      if (up !== undefined) {
-        s.owned[up].level--;
-        p.cash += upgradeCost(up) / 2;
-        log(s, `${p.name} ลดระดับ ${TILES[up].name} เพื่อหาแต้ม`);
-      } else {
-        const i = mine[0];
-        delete s.owned[i];
-        p.cash += TILES[i].price / 2;
-        log(s, `${p.name} ขายคืน ${TILES[i].name}`);
-      }
+      if (!mine.length) return;
+      const built = mine.find((i) => s.owned[i].level > 0);
+      sellOne(s, p, built ?? mine[0]);
     }
-    const paid = Math.min(p.cash, amount);
-    p.cash -= paid;
-    if (to) to.cash += paid;
-    return paid;
   }
 
-  function sendToDish(s, p) {
-    p.pos = DISH;
-    p.jail = 1;
+  function bankrupt(s, p, creditor) {
+    propsOf(s, p.id).forEach((i) => {
+      while (s.owned[i].level > 0) sellOne(s, p, i);
+      if (creditor && !creditor.out) s.owned[i].owner = creditor.id;
+      else delete s.owned[i];
+    });
+    if (creditor) creditor.cash += p.cash;
+    p.cash = 0;
+    p.out = true;
+    p.jail = 0;
+    log(s, `💸 ${p.name} ล้มละลาย!`);
+  }
+
+  // payees: [{ id: ผู้รับ หรือ null = ธนาคาร, amount }]
+  function transfer(s, p, payees) {
+    for (const { id, amount } of payees) {
+      p.cash -= amount;
+      if (id !== null) s.players[id].cash += amount;
+      else if (s.opt.jackpot) s.pot += amount;
+    }
+  }
+  const total = (payees) => payees.reduce((n, x) => n + x.amount, 0);
+
+  // ผู้เล่นตาปัจจุบันจ่าย ถ้าเงินไม่พอจะเข้าโหมดหาเงิน
+  function charge(s, payees) {
+    const p = cur(s);
+    if (p.cash >= total(payees)) { transfer(s, p, payees); return true; }
+    s.debt = { payees };
+    s.phase = 'debt';
+    return false;
+  }
+  // เรียกหลังขายของ หรือเมื่อยอมล้มละลาย
+  function settle(s) {
+    if (s.phase !== 'debt' || cur(s).cash < total(s.debt.payees)) return false;
+    transfer(s, cur(s), s.debt.payees);
+    s.debt = null;
     s.phase = 'end';
-    log(s, `🧽 ${p.name} ต้องไปช่วยล้างจาน`);
+    return true;
   }
-
-  function draw(s, kind) {
-    const list = { gift: GIFTS, fate: FATES, mission: MISSIONS }[kind];
-    if (!s.decks[kind].length) s.decks[kind] = shuffle(list.length);
-    return s.decks[kind].pop();
-  }
-  const cardData = (c) => ({ gift: GIFTS, fate: FATES, mission: MISSIONS })[c.kind][c.index];
-
-  function openCard(s, kind) {
-    s.card = { kind, index: draw(s, kind) };
-    s.phase = kind === 'mission' ? 'mission' : 'card';
-  }
-
-  function advance(s, p, to, events, forward) {
-    if (forward && to <= p.pos) {
-      p.cash += START_BONUS;
-      log(s, `🎁 ${p.name} ผ่านจุดเริ่มต้น รับ +${START_BONUS}`);
-      events.push({ type: 'bonus', player: p.id, amount: START_BONUS });
+  const canRaise = (s) => s.phase === 'debt' && liquid(s, s.turn) >= total(s.debt.payees);
+  function autoSettle(s) {
+    if (s.phase !== 'debt') return false;
+    const p = cur(s);
+    if (canRaise(s)) {
+      autoRaise(s, p, total(s.debt.payees));
+      return settle(s);
     }
-    events.push({ type: 'move', player: p.id, from: p.pos, to, forward });
+    const { payees } = s.debt;
+    const creditor = payees.length === 1 && payees[0].id !== null ? s.players[payees[0].id] : null;
+    bankrupt(s, p, creditor);
+    s.debt = null;
+    s.again = false;
+    s.phase = 'end';
+    return true;
+  }
+
+  function goJail(s, events) {
+    const p = cur(s);
+    events.push({ type: 'move', player: p.id, to: JAIL, jump: true });
+    p.pos = JAIL;
+    p.jail = 1;
+    s.again = false;
+    s.phase = 'end';
+    log(s, `🚔 ${p.name} ติดคุก`);
+  }
+
+  function advance(s, to, events, forward = true) {
+    const p = cur(s);
+    events.push({ type: 'move', player: p.id, to, forward });
+    if (forward && to <= p.pos) {
+      p.cash += GO_BONUS;
+      events.push({ type: 'money', player: p.id, amount: GO_BONUS });
+      log(s, `🏁 ${p.name} ผ่านจุดเริ่มต้น รับ ${baht(GO_BONUS)}`);
+    }
     p.pos = to;
   }
 
-  function land(s, p, events) {
+  function land(s, events) {
+    const p = cur(s);
     const i = p.pos;
     const t = TILES[i];
     s.phase = 'end';
-    if (t.type === 'prop') {
+    if (t.price) {
       const own = s.owned[i];
       if (!own) {
         if (p.cash >= t.price) s.phase = 'buy';
-        else log(s, `${p.name} แต้มไม่พอซื้อ ${t.name}`);
+        else log(s, `${p.name} เงินไม่พอซื้อ${t.name}`);
       } else if (own.owner === p.id) {
-        if (own.level < MAX_LEVEL && p.cash >= upgradeCost(i)) s.phase = 'upgrade';
+        if (t.type === 'prop') s.canBuild = i;
       } else {
-        const rent = rentOf(s, i);
+        const amount = rentOf(s, i);
         const owner = s.players[own.owner];
-        const paid = pay(s, p, rent, owner);
-        log(s, `${p.name} จ่าย ${paid} ให้ ${owner.name} (${t.name})`);
-        events.push({ type: 'rent', from: p.id, to: owner.id, amount: paid });
+        log(s, `${p.name} จ่ายค่าผ่านทาง ${baht(amount)} ให้ ${owner.name}`);
+        events.push({ type: 'money', player: p.id, amount: -amount });
+        events.push({ type: 'money', player: owner.id, amount });
+        charge(s, [{ id: owner.id, amount }]);
       }
-    } else if (t.type === 'gift' || t.type === 'fate') {
-      openCard(s, t.type);
+    } else if (t.type === 'tax') {
+      log(s, `${p.name} จ่าย${t.name} ${baht(t.amount)}`);
+      events.push({ type: 'money', player: p.id, amount: -t.amount });
+      charge(s, [{ id: null, amount: t.amount }]);
+    } else if (t.type === 'luck' || t.type === 'fate') {
+      if (!s.decks[t.type].length) s.decks[t.type] = shuffle((t.type === 'luck' ? LUCKS : FATES).length);
+      s.card = { kind: t.type, index: s.decks[t.type].pop() };
+      s.phase = 'card';
     } else if (t.type === 'goto') {
-      events.push({ type: 'move', player: p.id, from: i, to: DISH, jump: true });
-      sendToDish(s, p);
-    } else if (t.type === 'park') {
-      if (s.opt.missions) openCard(s, 'mission');
+      goJail(s, events);
+    } else if (t.type === 'park' && s.pot) {
+      p.cash += s.pot;
+      events.push({ type: 'money', player: p.id, amount: s.pot });
+      log(s, `🎉 ${p.name} รับเงินกองกลาง ${baht(s.pot)}`);
+      s.pot = 0;
     }
   }
+
+  const cardData = (c) => (c.kind === 'luck' ? LUCKS : FATES)[c.index];
 
   function roll(s, dice) {
     const events = [];
     if (s.phase !== 'roll') return events;
     const p = cur(s);
     s.dice = dice || [1 + rand(6), 1 + rand(6)];
+    s.canBuild = null;
     const [a, b] = s.dice;
+    const double = a === b;
     events.push({ type: 'dice', dice: s.dice });
+    log(s, `🎲 ${p.name} ทอยได้ ${a}+${b}`);
+    s.again = false;
     if (p.jail) {
-      if (a === b) {
+      if (double) {
         p.jail = 0;
-        log(s, `${p.name} ทอยได้แต้มคู่ พ้นเวรล้างจาน!`);
+        log(s, `${p.name} ทอยได้แต้มคู่ ออกจากคุก`);
       } else if (p.jail >= 3) {
         p.jail = 0;
-        log(s, `${p.name} ล้างจานครบ 3 ตาแล้ว`);
+        log(s, `${p.name} ครบ 3 ตา จ่ายค่าประกันตัว`);
+        events.push({ type: 'money', player: p.id, amount: -BAIL });
+        // เงินไม่พอจ่าย: ขายของให้อัตโนมัติ
+        autoRaise(s, p, BAIL);
+        if (p.cash < BAIL) { bankrupt(s, p, null); s.phase = 'end'; return events; }
+        transfer(s, p, [{ id: null, amount: BAIL }]);
       } else {
         p.jail++;
         s.phase = 'end';
-        log(s, `${p.name} ยังล้างจานอยู่`);
+        log(s, `${p.name} ยังติดคุกอยู่`);
         return events;
       }
+    } else if (double) {
+      s.doubles++;
+      if (s.doubles >= 3) {
+        log(s, `${p.name} ทอยคู่ 3 ครั้งติด`);
+        goJail(s, events);
+        return events;
+      }
+      s.again = true;
     }
-    const to = (p.pos + a + b) % TILES.length;
-    log(s, `🎲 ${p.name} ทอยได้ ${a}+${b}`);
-    advance(s, p, to, events, true);
-    land(s, p, events);
+    advance(s, (p.pos + a + b) % TILES.length, events);
+    land(s, events);
     return events;
   }
 
-  // ทางออกจากห้องล้างจานก่อนทอย: 'pay' | 'sing' | 'pass'
-  function leaveDish(s, how) {
+  // ออกจากคุกก่อนทอย: 'pay' | 'pass'
+  function leaveJail(s, how) {
     const p = cur(s);
     if (s.phase !== 'roll' || !p.jail) return false;
     if (how === 'pay') {
-      if (p.cash < DISH_FEE) return false;
-      p.cash -= DISH_FEE;
+      if (p.cash < BAIL) return false;
+      transfer(s, p, [{ id: null, amount: BAIL }]);
     } else if (how === 'pass') {
       if (!p.passes) return false;
       p.passes--;
-    } else if (how !== 'sing') return false;
+    } else return false;
     p.jail = 0;
-    log(s, `${p.name} พ้นเวรล้างจาน${how === 'sing' ? ' ด้วยเสียงเพลง 🎵' : ''}`);
+    log(s, `${p.name} ออกจากคุกแล้ว`);
     return true;
   }
 
@@ -201,65 +296,52 @@
     p.cash -= t.price;
     s.owned[p.pos] = { owner: p.id, level: 0 };
     s.phase = 'end';
-    log(s, `${t.icon} ${p.name} สะสม ${t.name}`);
+    log(s, `📜 ${p.name} ซื้อ${t.name} ${baht(t.price)}`);
     return true;
   }
+  const skip = (s) => { if (s.phase === 'buy') s.phase = 'end'; };
 
-  function upgrade(s) {
-    const p = cur(s);
-    if (s.phase !== 'upgrade') return false;
-    const cost = upgradeCost(p.pos);
-    p.cash -= cost;
-    s.owned[p.pos].level++;
-    s.phase = 'end';
-    log(s, `⭐ ${p.name} เพิ่มความทรงจำที่ ${TILES[p.pos].name}`);
-    return true;
-  }
-
-  const skip = (s) => { if (s.phase === 'buy' || s.phase === 'upgrade') s.phase = 'end'; };
-
-  // choice: { success: bool, target: playerId }
-  function resolveCard(s, choice = {}) {
+  function resolveCard(s) {
     const events = [];
-    if (s.phase !== 'card' && s.phase !== 'mission') return events;
+    if (s.phase !== 'card') return events;
     const p = cur(s);
     const c = cardData(s.card);
-    const isMission = s.phase === 'mission';
     s.card = null;
     s.phase = 'end';
-    const gain = (who, n) => { who.cash += n; log(s, `${who.name} ได้ +${n}`); };
-    const lose = (n) => { const x = pay(s, p, n); log(s, `${p.name} เสีย ${x}`); };
-    const others = s.players.filter((o) => o.id !== p.id);
+    log(s, `${p.name}: ${c.text}`);
+    const money = (id, amount) => events.push({ type: 'money', player: id, amount });
+    const others = active(s).filter((o) => o.id !== p.id);
+    const pay = (payees) => { money(p.id, -total(payees)); charge(s, payees); };
 
-    if (isMission) {
-      if (!choice.success) { lose(c.skip); return events; }
-      if (c.toPoorest && others.length) pay(s, p, c.toPoorest, poorest(s, p.id));
-      if (c.allGain) others.forEach((o) => gain(o, c.allGain));
-      gain(p, c.win);
-      return events;
+    if (c.gain) { p.cash += c.gain; money(p.id, c.gain); }
+    if (c.lose) pay([{ id: null, amount: c.lose }]);
+    if (c.give) {
+      others.forEach((o) => money(o.id, c.give));
+      pay(others.map((o) => ({ id: o.id, amount: c.give })));
     }
-    if (c.challenge) {
-      if (choice.success) gain(p, c.gain);
-      else if (c.penalty) lose(c.penalty);
-      return events;
+    if (c.each) {
+      others.forEach((o) => {
+        autoRaise(s, o, c.each);
+        const amount = Math.min(o.cash, c.each);
+        o.cash -= amount;
+        p.cash += amount;
+        money(o.id, -amount);
+      });
+      money(p.id, c.each * others.length);
     }
-    if (c.gain) gain(c.who ? s.players[choice.target ?? p.id] : p, c.gain);
-    if (c.lose) lose(c.lose);
-    if (c.fromAll) others.forEach((o) => pay(s, o, c.fromAll, p));
-    if (c.toAll) others.forEach((o) => pay(s, p, c.toAll, o));
-    if (c.toPoorest && others.length) pay(s, p, c.toPoorest, poorest(s, p.id));
-    if (c.allGain) s.players.forEach((o) => gain(o, c.allGain));
+    if (c.repair) {
+      const levels = propsOf(s, p.id).reduce((n, i) => n + s.owned[i].level, 0);
+      if (levels) pay([{ id: null, amount: levels * c.repair }]);
+    }
     if (c.pass) p.passes++;
-    if (c.dish) {
-      events.push({ type: 'move', player: p.id, from: p.pos, to: DISH, jump: true });
-      sendToDish(s, p);
-    } else if (c.move !== undefined) {
-      advance(s, p, c.move, events, true);
-      land(s, p, events);
-    } else if (c.steps) {
-      const to = (p.pos + c.steps + TILES.length) % TILES.length;
-      advance(s, p, to, events, c.steps > 0);
-      land(s, p, events);
+    if (c.jail) goJail(s, events);
+    else if (c.move !== undefined) { advance(s, c.move, events); land(s, events); }
+    else if (c.steps) { advance(s, (p.pos + c.steps + TILES.length) % TILES.length, events, c.steps > 0); land(s, events); }
+    else if (c.nearest) {
+      let to = p.pos;
+      do to = (to + 1) % TILES.length; while (TILES[to].type !== 'station');
+      advance(s, to, events);
+      land(s, events);
     }
     return events;
   }
@@ -272,22 +354,20 @@
 
   function endTurn(s, now = Date.now()) {
     if (s.phase !== 'end') return false;
-    const rich = s.opt.target && s.players.find((p) => p.id === ranking(s)[0].p.id && worth(s, p.id) >= s.opt.target);
-    if (rich) {
-      finish(s, `${rich.name} สะสมแต้มรวมครบ ${s.opt.target.toLocaleString()}`);
-      return true;
-    }
-    // ได้แต้มคู่ ทอยต่ออีกครั้ง (ยกเว้นอยู่ในห้องล้างจาน)
-    s.doubles = s.dice[0] === s.dice[1] && !cur(s).jail ? (s.doubles || 0) + 1 : 0;
-    if (s.doubles === 1) {
+    s.canBuild = null;
+    if (active(s).length <= 1) { finish(s, 'คนอื่นล้มละลายหมดแล้ว'); return true; }
+    if (s.again && !cur(s).out && !cur(s).jail) {
+      s.again = false;
       s.phase = 'roll';
       log(s, `${cur(s).name} ได้แต้มคู่ ทอยอีกครั้ง!`);
       return true;
     }
+    s.again = false;
     s.doubles = 0;
-    s.turn = (s.turn + 1) % s.players.length;
-    // เวลาหมดหรือครบรอบ: เล่นจนครบรอบก่อน ทุกคนได้เล่นเท่ากัน
-    if (s.turn === 0) {
+    const from = s.turn;
+    do s.turn = (s.turn + 1) % s.players.length; while (s.players[s.turn].out);
+    // ครบรอบ: ทุกคนได้เล่นเท่ากันก่อนจบ
+    if (s.turn <= from) {
       if (s.opt.rounds && s.round >= s.opt.rounds) { finish(s, `เล่นครบ ${s.opt.rounds} รอบ`); return true; }
       if (s.opt.minutes && now - s.startedAt >= s.opt.minutes * 60000) { finish(s, `ครบเวลา ${s.opt.minutes} นาที`); return true; }
       s.round++;
@@ -297,9 +377,10 @@
   }
 
   const api = {
-    START_BONUS, DISH_FEE, MAX_LEVEL, DEFAULTS,
-    newGame, roll, leaveDish, buy, upgrade, skip, resolveCard, endTurn, finish,
-    cur, cardData, rentOf, upgradeCost, worth, ranking, propsOf, hasSet,
+    GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
+    newGame, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
+    resolveCard, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
+    ranking, propsOf, hasSet, total, baht,
   };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Game = api;

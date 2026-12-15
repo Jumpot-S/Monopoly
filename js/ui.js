@@ -1,15 +1,15 @@
 (function () {
   const { GROUPS, TILES } = DATA;
+  const baht = (n) => Game.baht(n);
   const G = Game;
   const $ = (q) => document.querySelector(q);
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const fmt = (n) => Math.round(n).toLocaleString('th-TH');
   const store = {
-    get(k, d) { try { return JSON.parse(localStorage.getItem('ny.' + k)) ?? d; } catch { return d; } },
-    set(k, v) { try { v === null ? localStorage.removeItem('ny.' + k) : localStorage.setItem('ny.' + k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } },
+    get(k, d) { try { return JSON.parse(localStorage.getItem('rich.' + k)) ?? d; } catch { return d; } },
+    set(k, v) { try { v === null ? localStorage.removeItem('rich.' + k) : localStorage.setItem('rich.' + k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } },
   };
-  const TOKENS = ['🐯', '🐰', '🐶', '🐱', '🐼', '🦊', '🐸', '🐵'];
-  const COLORS = ['#e8445a', '#2f8fe0', '#2faa62', '#f5912d', '#9b59d0', '#d6559f'];
+  const COLORS = ['#e23b3b', '#2f7fe0', '#27a45c', '#f59331', '#8e4fc4', '#d94f97'];
+  const chip = (p) => `<i class="chip" style="--c:${p.color}"></i>`;
 
   const DEFAULT_NAMES = TILES.map((t) => t.name);
   const applyNames = () => {
@@ -112,57 +112,99 @@
 
   /* ---------- กระดาน ---------- */
   function cellOf(i) {
-    if (i <= 9) return [10, 10 - i];
-    if (i <= 18) return [10 - (i - 9), 1];
-    if (i <= 27) return [1, 1 + (i - 18)];
-    return [1 + (i - 27), 10];
+    if (i <= 10) return [11, 11 - i];
+    if (i <= 20) return [11 - (i - 10), 1];
+    if (i <= 30) return [1, 1 + (i - 20)];
+    return [1 + (i - 30), 11];
   }
+  const short = (n) => (n >= 1000 ? `${n / 1000}k` : String(n));
   function buildBoard() {
     $('#board').querySelectorAll('.tile').forEach((e) => e.remove());
     TILES.forEach((t, i) => {
       const el = document.createElement('button');
       const [r, c] = cellOf(i);
       el.type = 'button';
-      el.className = `tile ${t.type}${i % 9 === 0 ? ' corner' : ''}`;
+      el.className = `tile ${t.type}${i % 10 === 0 ? ' corner' : ''}`;
       el.dataset.i = i;
       el.style.gridArea = `${r} / ${c}`;
       if (t.group) el.style.setProperty('--c', GROUPS[t.group].color);
       el.setAttribute('aria-label', t.name);
-      el.innerHTML = `${t.group ? '<span class="band"></span>' : ''}<span class="ico">${t.icon}</span><span class="nm">${esc(t.name)}</span>${t.price ? '<span class="pr"></span>' : ''}`;
+      el.innerHTML = `${t.group ? '<span class="band"></span><span class="bld"></span>' : `<span class="ico">${t.icon}</span>`}
+        <span class="nm">${esc(t.name)}</span>${t.price || t.amount ? `<span class="pr">${short(t.price || t.amount)}</span>` : ''}`;
       el.onclick = () => tileInfo(i);
       $('#board').insertBefore(el, $('#center'));
     });
   }
+
+  function deed(i) {
+    const t = TILES[i];
+    const own = S.owned[i];
+    const color = t.group ? GROUPS[t.group].color : '#4a3b32';
+    const row = (label, value, on) => `<tr${on ? ' class="on"' : ''}><td>${label}</td><td>${value}</td></tr>`;
+    let rows = '';
+    if (t.type === 'prop') {
+      rows = G.rentTable(i).map((v, l) => row(l ? `${l}. ${G.LEVEL_NAMES[l]}` : 'ค่าเช่าที่ดินเปล่า', baht(v), own?.level === l)).join('') +
+        row('ค่าก่อสร้าง ระดับละ', baht(G.buildCost(i)));
+    } else if (t.type === 'station') {
+      rows = [1, 2, 3, 4].map((n) => row(`ถือ ${n} สถานี`, baht(G.STATION_RENT[n]))).join('');
+    } else rows = row('ถือ 1 แห่ง', 'แต้มเต๋า × 40') + row('ถือ 2 แห่ง', 'แต้มเต๋า × 100');
+    return `<div class="deed"><div class="deed-head" style="background:${color}"><small>โฉนดที่ดิน</small><b>${esc(t.name)}</b></div>
+      ${t.type === 'prop' && own ? `<div class="deed-art">${ART.building(own.level, S.players[own.owner].color) || '🌱'}</div>` : ''}
+      <table>${rows}${row('ราคา', baht(t.price))}</table>
+      ${t.group ? `<small>กลุ่ม${GROUPS[t.group].name} · ครบสี ค่าที่ดินเปล่า ×2 และสร้างได้ทุกตา</small>` : ''}
+      ${own ? `<p>เจ้าของ: ${chip(S.players[own.owner])} <b>${esc(S.players[own.owner].name)}</b></p>` : ''}</div>`;
+  }
+
+  const myTurn = () => !busy && !G.cur(S).bot && ['roll', 'end', 'debt', 'buy'].includes(S.phase);
   function tileInfo(i) {
     if (locked) return;
     const t = TILES[i];
-    const about = {
-      go: `เดินผ่านรับของขวัญ +${G.START_BONUS} แต้ม`,
-      dish: `ถ้าติดเวร: ร้องเพลง 1 ท่อน จ่าย ${G.DISH_FEE} แต้ม ใช้บัตรพ้นเวร หรือทอยให้ได้แต้มคู่`,
-      park: 'พักผ่อนรอเคานต์ดาวน์ (ถ้าเปิดการ์ดภารกิจไว้ จะได้จั่ว 1 ใบ)',
-      goto: 'ไปล้างจานทันที ไม่ได้โบนัสจุดเริ่มต้น',
-      gift: 'จั่วการ์ดของขวัญปีใหม่',
-      fate: 'จั่วการ์ดคำทำนายดวงชะตา',
-    };
-    let html = `<div class="big">${t.icon}</div><h2>${esc(t.name)}</h2>`;
-    if (t.type !== 'prop') html += `<p>${about[t.type]}</p>`;
-    else {
-      const own = S.owned[i];
-      const base = Math.round(t.price / 50) * 10;
-      html += `<p style="color:${GROUPS[t.group].color};font-weight:600">${GROUPS[t.group].name}</p>
-        <p>ราคา ${fmt(t.price)} · เพิ่มความทรงจำครั้งละ ${fmt(G.upgradeCost(i))}</p>
-        <p>ค่าเยี่ยมชม: ${[1, 2, 3, 4.5].map((m, l) => `${l}⭐ ${fmt(Math.round(base * m / 10) * 10)}`).join(' · ')}</p>
-        <p><small>สะสมครบสีเดียวกัน ค่าเยี่ยมชม ×1.5</small></p>
-        <p>${own ? `ของ <b>${esc(S.players[own.owner].name)}</b> ${'⭐'.repeat(own.level)} · ค่าเยี่ยมชมตอนนี้ ${fmt(G.rentOf(S, i))}` : 'ยังไม่มีเจ้าของ'}</p>`;
+    if (!t.price) {
+      const about = {
+        go: `เดินผ่านรับเงิน ${baht(G.GO_BONUS)}`,
+        jail: `ออกได้โดยจ่าย ${baht(G.BAIL)} ใช้บัตร หรือทอยได้แต้มคู่`,
+        park: S.opt.jackpot ? `รับเงินกองกลาง (ตอนนี้ ${baht(S.pot)})` : 'พักฟรี',
+        goto: 'ไปเข้าคุกทันที',
+        tax: `จ่าย ${baht(t.amount || 0)}`,
+        luck: 'จั่วการ์ดเสี่ยงโชค',
+        fate: 'จั่วการ์ดดวงชะตา',
+      };
+      modal(`<div class="big">${t.icon}</div><h2>${esc(t.name)}</h2><p>${about[t.type]}</p>`);
+      return;
     }
-    modal(html);
+    const buttons = [['ปิด']];
+    if (myTurn() && S.owned[i]?.owner === S.turn) {
+      if (G.canBuild(S, i)) buttons.unshift([`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[i].level + 1]} ${baht(G.buildCost(i))}`, () => { act(() => G.build(S, i)); sfx.good(); tileInfo(i); }, true]);
+      buttons.push([sellLabel(i), () => { act(() => G.sell(S, i)); tileInfo(i); }]);
+    }
+    modal(deed(i), buttons);
   }
-  function playerInfo(p) {
+  const sellLabel = (i) => (S.owned[i].level ? `ขายตึก +${baht(G.buildCost(i) / 2)}` : `ขายที่ดิน +${baht(TILES[i].price / 2)}`);
+
+  // รายการโฉนดของผู้เล่นคนหนึ่ง พร้อมปุ่มสร้าง/ขายถ้าเป็นตาของเขา
+  function lands(id) {
     if (locked) return;
-    const mine = G.propsOf(S, p.id);
-    modal(`<div class="big">${p.token}</div><h2>${esc(p.name)}</h2>
-      <p>แต้มในมือ ${fmt(p.cash)} · รวมของสะสม ${fmt(G.worth(S, p.id))}</p>
-      <ul class="text">${mine.map((i) => `<li>${TILES[i].icon} ${esc(TILES[i].name)} ${'⭐'.repeat(S.owned[i].level)}</li>`).join('') || '<li>ยังไม่มีของสะสม</li>'}</ul>`);
+    const p = S.players[id];
+    const mine = G.propsOf(S, id).sort((a, b) => a - b);
+    const manage = id === S.turn && myTurn();
+    modal(`<h2>${chip(p)} โฉนดของ ${esc(p.name)}</h2>
+      <p>เงินสด ${baht(p.cash)} · รวมทรัพย์สิน ${baht(G.worth(S, id))}</p>
+      <ul class="lands">${mine.map((i) => {
+        const t = TILES[i];
+        const own = S.owned[i];
+        return `<li style="--c:${t.group ? GROUPS[t.group].color : '#4a3b32'}"><span class="mini">${ART.building(own.level, p.color) || t.icon || '🌱'}</span>
+          <span class="grow">${esc(t.name)}<small>${t.type === 'prop' ? G.LEVEL_NAMES[own.level] + ' · ' : ''}ค่าเช่า ${t.type === 'util' ? 'ตามเต๋า' : baht(G.rentOf(S, i))}</small></span>
+          ${manage && G.canBuild(S, i) ? `<button type="button" class="btn small primary" data-build="${i}">สร้าง ${baht(G.buildCost(i))}</button>` : ''}
+          ${manage ? `<button type="button" class="btn small" data-sell="${i}">${sellLabel(i)}</button>` : ''}</li>`;
+      }).join('') || '<li>ยังไม่มีโฉนด</li>'}</ul>`, [['ปิด']]);
+    $('#dialog-body').querySelectorAll('[data-build],[data-sell]').forEach((b) => {
+      b.onclick = () => {
+        const { build, sell } = b.dataset;
+        act(() => (build !== undefined ? G.build(S, +build) : G.sell(S, +sell)));
+        (build !== undefined ? sfx.good : sfx.step)();
+        lands(id);
+      };
+    });
   }
 
   function renderTokens() {
@@ -172,16 +214,17 @@
     while (layer.children.length > S.players.length) layer.lastChild.remove();
     S.players.forEach((p, id) => {
       const el = layer.children[id];
+      el.hidden = p.out;
+      if (p.out) return;
       const at = shownPos[id];
       const tile = board.querySelector(`[data-i="${at}"]`);
-      const mates = shownPos.map((x, j) => (x === at ? j : -1)).filter((j) => j >= 0);
+      const mates = S.players.filter((q) => !q.out && shownPos[q.id] === at).map((q) => q.id);
       const k = mates.indexOf(id);
       const spread = mates.length > 1 ? tile.offsetWidth * 0.24 : 0;
       const dx = spread * ((k % 3) - (Math.min(mates.length, 3) - 1) / 2);
       const dy = mates.length > 3 ? spread * (k < 3 ? -1 : 1) : 0;
       el.className = 'token' + (id === S.turn ? ' active' : '');
-      el.style.setProperty('--c', p.color);
-      el.textContent = p.token;
+      if (el.dataset.c !== p.color) { el.innerHTML = ART.pawn(p.color); el.dataset.c = p.color; }
       el.style.left = tile.offsetLeft + tile.offsetWidth / 2 + dx + 'px';
       el.style.top = tile.offsetTop + tile.offsetHeight / 2 + dy + 'px';
     });
@@ -197,25 +240,29 @@
     const p = G.cur(S);
     const left = S.opt.minutes ? Math.max(0, Math.ceil(S.opt.minutes - (Date.now() - S.startedAt) / 60000)) : 0;
     $('#status').textContent = `รอบ ${S.round}${S.opt.rounds ? '/' + S.opt.rounds : ''}` +
-      (S.opt.minutes ? ` · ${left ? `เหลือ ${left} นาที` : 'รอบสุดท้าย!'}` : '') +
-      (S.opt.target ? ` · เป้า ${fmt(S.opt.target)}` : '');
+      (S.opt.minutes ? ` · ${left ? `เหลือ ${left} นาที` : 'รอบสุดท้าย!'}` : '');
+    $('#pot').innerHTML = S.opt.jackpot ? `<small>กองกลาง</small>${baht(S.pot)}` : '';
     document.querySelectorAll('.tile').forEach((el) => {
       const i = +el.dataset.i;
-      const t = TILES[i];
       const own = S.owned[i];
       el.classList.toggle('owned', !!own);
+      el.classList.toggle('built', !!own?.level);
       el.classList.toggle('here', shownPos[S.turn] === i);
       if (own) el.style.setProperty('--own', S.players[own.owner].color);
-      if (t.price) el.querySelector('.pr').textContent = own ? S.players[own.owner].token + '★'.repeat(own.level) : t.price;
+      const bld = el.querySelector('.bld');
+      const key = own ? `${own.level}-${own.owner}` : '';
+      if (bld && bld.dataset.key !== key) {
+        bld.dataset.key = key;
+        bld.innerHTML = own ? ART.building(own.level, S.players[own.owner].color) : '';
+      }
     });
-    $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
-      <b>${q.token} ${esc(q.name)}${q.bot ? ' 🤖' : ''}</b>${fmt(q.cash)} แต้ม
-      <small>รวม ${fmt(G.worth(S, q.id))}${q.jail ? ' · 🧽' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}</small></button></li>`).join('');
+    $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
+      <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
+      <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}</small></button></li>`).join('');
     $('#log').innerHTML = S.log.map((l) => `<li>${esc(l)}</li>`).join('');
-    $('#turn-name').textContent = `${p.token} ตาของ ${p.name}`;
-    $('#message').textContent = S.log[0] || 'สวัสดีปีใหม่! กดทอยเต๋าเพื่อเริ่ม';
-    const here = TILES[shownPos[S.turn]];
-    $('#where').textContent = `อยู่ที่ ${here.icon} ${here.name}`;
+    $('#turn-name').innerHTML = `${chip(p)} ตาของ ${esc(p.name)}`;
+    $('#message').textContent = S.log[0] || 'กดทอยเต๋าเพื่อเริ่มเกม';
+    $('#where').textContent = `อยู่ที่ ${TILES[shownPos[S.turn]].name}`;
     S.dice.forEach((n, i) => setDie(document.querySelectorAll('.die')[i], n));
     renderActions();
     renderTokens();
@@ -224,6 +271,7 @@
   function renderActions() {
     const box = $('#actions');
     box.innerHTML = '';
+    $('#btn-lands').disabled = busy;
     if (busy) return;
     const p = G.cur(S);
     const add = (label, fn, primary, disabled) => {
@@ -237,25 +285,29 @@
     };
     if (S.phase === 'over') { add('ดูผลคะแนน', showWinner, true); return; }
     if (p.bot) { box.textContent = '🤖 กำลังคิด…'; return; }
-    const t = TILES[p.pos];
+    const here = p.pos;
     if (S.phase === 'roll') {
-      add(p.jail ? '🎲 ลุ้นแต้มคู่' : '🎲 ทอยเต๋า', doRoll, true);
+      add('🎲 ทอยเต๋า', doRoll, true);
       if (p.jail) {
-        add('🎵 ร้องเพลงแล้วพ้น', () => act(() => G.leaveDish(S, 'sing')));
-        add(`จ่าย ${G.DISH_FEE}`, () => act(() => G.leaveDish(S, 'pay')), false, p.cash < G.DISH_FEE);
-        if (p.passes) add('🎫 ใช้บัตร', () => act(() => G.leaveDish(S, 'pass')));
+        add(`ประกันตัว ${baht(G.BAIL)}`, () => act(() => G.leaveJail(S, 'pay')), false, p.cash < G.BAIL);
+        if (p.passes) add('🎫 ใช้บัตร', () => act(() => G.leaveJail(S, 'pass')));
       }
     } else if (S.phase === 'buy') {
-      add(`สะสม ${t.name} (${fmt(t.price)})`, () => act(() => { G.buy(S); sfx.good(); }), true);
-      add('ไม่เอา', () => act(() => G.skip(S)));
-    } else if (S.phase === 'upgrade') {
-      add(`⭐ เพิ่มความทรงจำ (${fmt(G.upgradeCost(p.pos))})`, () => act(() => { G.upgrade(S); sfx.good(); }), true);
-      add('ไว้ก่อน', () => act(() => G.skip(S)));
-    } else if (S.phase === 'card' || S.phase === 'mission') {
+      add('📜 ดูโฉนด / ซื้อ', offer, true);
+      add('ไม่ซื้อ', () => act(() => G.skip(S)));
+    } else if (S.phase === 'card') {
       add('🃏 เปิดการ์ด', showCard, true);
+    } else if (S.phase === 'debt') {
+      const need = G.total(S.debt.payees);
+      if (p.cash >= need) add(`จ่าย ${baht(need)}`, () => act(() => G.settle(S)), true);
+      else if (G.canRaise(S)) {
+        add(`ต้องจ่าย ${baht(need)}: เลือกขาย`, () => lands(S.turn), true);
+        add('ขายให้อัตโนมัติ', () => act(() => G.autoSettle(S)));
+      } else add('💸 ล้มละลาย', () => act(() => G.autoSettle(S)), true);
     } else if (S.phase === 'end') {
-      const again = S.dice[0] === S.dice[1] && !p.jail && !S.doubles;
-      add(again ? '🎲 แต้มคู่! เล่นต่อ' : 'จบตา ➜', nextTurn, true);
+      const offerBuild = S.canBuild === here && G.canBuild(S, here);
+      if (offerBuild) add(`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[here].level + 1]} (${baht(G.buildCost(here))})`, () => { act(() => G.build(S, here)); sfx.good(); }, true);
+      add(S.again && !p.jail && !p.out ? '🎲 แต้มคู่! ทอยอีก' : 'จบตา ➜', nextTurn, !offerBuild);
     }
   }
 
@@ -295,10 +347,20 @@
           renderTokens();
           await wait(150);
         }
-      } else if (e.type === 'bonus') { sfx.good(); firework(); }
-      else if (e.type === 'rent') sfx.bad();
+      } else if (e.type === 'money') {
+        (e.amount > 0 ? sfx.good : sfx.bad)();
+        floatMoney(e.player, e.amount);
+      }
       if (mine !== session) return;
     }
+  }
+
+  function floatMoney(id, amount) {
+    const el = document.createElement('b');
+    el.className = 'float ' + (amount > 0 ? 'plus' : 'minus');
+    el.textContent = `${S.players[id].name} ${amount > 0 ? '+' : '−'}${baht(Math.abs(amount))}`;
+    $('#floats').append(el);
+    setTimeout(() => el.remove(), 1800);
   }
 
   // รันคำสั่งเอนจินที่มีการเคลื่อนไหว
@@ -314,44 +376,34 @@
     busy = false;
     shownPos = S.players.map((p) => p.pos);
     render();
-    if (S.phase === 'card' || S.phase === 'mission') showCard();
+    prompt();
+  }
+  // เปิดหน้าต่างที่ต้องให้ผู้เล่นตัดสินใจต่อ
+  function prompt() {
+    if (S.phase === 'card') showCard();
+    else if (S.phase === 'buy' && !G.cur(S).bot) offer();
     else scheduleBot();
   }
   const doRoll = () => play(() => G.roll(S));
 
+  function offer() {
+    const p = G.cur(S);
+    const t = TILES[p.pos];
+    modal(`${deed(p.pos)}<p>เงินสดของคุณ ${baht(p.cash)}</p>`, [
+      [`ซื้อ ${baht(t.price)}`, () => { act(() => G.buy(S)); sfx.good(); }, true],
+      ['ไม่ซื้อ', () => act(() => G.skip(S))],
+    ]);
+  }
   function showCard() {
     const c = G.cardData(S.card);
     const p = G.cur(S);
-    const mission = S.phase === 'mission';
-    const title = mission ? `🥳 ภารกิจปาร์ตี้ · ${c.cat}` : S.card.kind === 'gift' ? '🎁 การ์ดของขวัญปีใหม่' : '🔮 คำทำนายดวงชะตา';
-    let stake = '';
-    if (mission) stake = `สำเร็จ +${c.win} · สละสิทธิ์ −${c.skip}`;
-    else if (c.challenge) stake = `ทำสำเร็จ +${c.gain}${c.penalty ? ` · ไม่ทำ −${c.penalty}` : ''}`;
-    else if (c.gain) stake = `+${c.gain} แต้ม`;
-    else if (c.lose) stake = `−${c.lose} แต้ม`;
-    else if (c.fromAll) stake = `รับจากทุกคน คนละ ${c.fromAll}`;
-    else if (c.toAll) stake = `ให้ทุกคน คนละ ${c.toAll}`;
-    else if (c.toPoorest) stake = `มอบ ${c.toPoorest} แต้ม`;
-    else if (c.allGain) stake = `ทุกคน +${c.allGain}`;
-    const html = `<p>${title}</p><p>${p.token} <b>${esc(p.name)}</b></p><p class="card-text">${esc(c.text)}</p><p><b>${stake}</b></p>`;
-    const done = (choice) => () => {
-      const good = choice.success === false ? false : !(c.lose || c.toAll || c.dish || c.toPoorest);
-      (good ? sfx.good : sfx.bad)();
-      if (good) firework();
-      play(() => G.resolveCard(S, choice));
-    };
-    const needsTest = mission || c.challenge;
-    if (c.who) {
-      const who = c.who === 'youngest' ? 'ใครอายุน้อยสุด?' : 'ใครอาวุโสสุด?';
-      modal(`${html}<p>${who}</p>`, S.players.map((q) => [`${q.token} ${q.name}`, done({ target: q.id })]), true);
-    } else if (needsTest && p.bot) {
-      const success = Math.random() < 0.75;
-      modal(`${html}<p>🤖 บอท${success ? 'ทำสำเร็จ!' : 'ขอสละสิทธิ์'}</p>`, [['รับทราบ', done({ success }), true]], true);
-    } else if (needsTest) {
-      modal(html, [['✅ ทำสำเร็จ', done({ success: true }), true], ['ขอสละสิทธิ์', done({ success: false })]], true);
-    } else {
-      modal(html, [['รับทราบ', done({}), true]], true);
-    }
+    const luck = S.card.kind === 'luck';
+    const stake = c.gain ? `รับ ${baht(c.gain)}` : c.lose ? `จ่าย ${baht(c.lose)}` : c.each ? `รับคนละ ${baht(c.each)}`
+      : c.give ? `ให้คนละ ${baht(c.give)}` : c.repair ? `ระดับละ ${baht(c.repair)}` : '';
+    beep([500, 700, 900], 0.06);
+    modal(`<div class="flip ${S.card.kind}"><div class="big">${luck ? '❓' : '💌'}</div><h2>${luck ? 'เสี่ยงโชค' : 'ดวงชะตา'}</h2>
+      <p>${chip(p)} <b>${esc(p.name)}</b></p><p class="card-text">${esc(c.text)}</p><p><b>${stake}</b></p></div>`,
+    [['ตกลง', () => play(() => G.resolveCard(S)), true]], true);
   }
 
   function nextTurn() {
@@ -361,13 +413,11 @@
 
   function showWinner() {
     const w = S.players[S.winner];
-    const list = G.ranking(S).map(({ p, worth }, i) => `<li>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'} ${p.token} ${esc(p.name)} — ${fmt(worth)}</li>`).join('');
+    const list = G.ranking(S).map(({ p, worth }, i) => `<li>${['🥇', '🥈', '🥉'][i] || i + 1 + '.'} ${chip(p)} ${esc(p.name)} : ${p.out ? 'ล้มละลาย' : baht(worth)}</li>`).join('');
     sfx.good();
     firework(5);
     setTimeout(() => firework(4), 700);
-    setTimeout(() => firework(6), 1400);
-    modal(`<div class="big">🏆</div><h2>${w.token} ${esc(w.name)} ชนะ!</h2><p>${esc(S.reason)}</p>
-      <ul class="text" style="list-style:none">${list}</ul><p>🎊 สวัสดีปีใหม่ทุกคน! ผู้ชนะได้เลือกของขวัญจับฉลากก่อนเลย</p>`,
+    modal(`<div class="big">🏆</div><h2>${esc(w.name)} เป็นเศรษฐี!</h2><p>${esc(S.reason)}</p><ul class="rank">${list}</ul>`,
     [['กลับหน้าแรก', goHome, true], ['ดูกระดาน']]);
   }
 
@@ -376,15 +426,20 @@
     if (!S || busy || dialog.open || S.phase === 'over' || !G.cur(S).bot) return;
     botTimer = setTimeout(() => {
       const p = G.cur(S);
+      // สร้างตึกเมื่อยังเหลือเงินสำรอง
+      if (S.phase === 'roll' || S.phase === 'end') {
+        const i = G.propsOf(S, p.id).find((j) => G.canBuild(S, j) && p.cash - G.buildCost(j) >= 2000);
+        if (i !== undefined) { act(() => G.build(S, i)); return; }
+      }
       if (S.phase === 'roll') {
-        if (p.jail && p.passes) act(() => G.leaveDish(S, 'pass'));
-        else if (p.jail && p.cash > 800) act(() => G.leaveDish(S, 'pay'));
+        if (p.jail && p.passes) act(() => G.leaveJail(S, 'pass'));
+        else if (p.jail && p.cash > 4000) act(() => G.leaveJail(S, 'pay'));
         else doRoll();
-      } else if (S.phase === 'buy') act(() => (p.cash - TILES[p.pos].price >= 200 ? G.buy(S) : G.skip(S)));
-      else if (S.phase === 'upgrade') act(() => (p.cash - G.upgradeCost(p.pos) >= 500 ? G.upgrade(S) : G.skip(S)));
-      else if (S.phase === 'card' || S.phase === 'mission') showCard();
+      } else if (S.phase === 'buy') act(() => (p.cash - TILES[p.pos].price >= 1000 ? G.buy(S) : G.skip(S)));
+      else if (S.phase === 'card') showCard();
+      else if (S.phase === 'debt') act(() => G.autoSettle(S));
       else if (S.phase === 'end') nextTurn();
-    }, 1000);
+    }, 900);
   }
 
   /* ---------- หน้าจอ ---------- */
@@ -418,15 +473,14 @@
     render();
     save();
     keepAwake();
-    if (S.phase === 'card' || S.phase === 'mission') showCard();
-    else scheduleBot();
+    prompt();
   }
 
   /* ---------- ตั้งค่าผู้เล่น ---------- */
-  let roster = store.get('roster', [{ name: 'พ่อ' }, { name: 'แม่' }, { name: 'ลูก' }]);
+  let roster = store.get('roster', [{ name: 'ผู้เล่น 1' }, { name: 'ผู้เล่น 2', bot: true }]);
   function renderRoster() {
     $('#player-rows').innerHTML = roster.map((r, i) => `<div class="player-row" data-i="${i}">
-      <select aria-label="ตัวเดิน">${TOKENS.map((t) => `<option${t === (r.token || TOKENS[i]) ? ' selected' : ''}>${t}</option>`).join('')}</select>
+      <span class="pawn">${ART.pawn(COLORS[i])}</span>
       <input type="text" maxlength="14" value="${esc(r.name)}" placeholder="ชื่อผู้เล่น ${i + 1}" aria-label="ชื่อผู้เล่น ${i + 1}">
       <label><input type="checkbox"${r.bot ? ' checked' : ''}> บอท</label>
       <button type="button" class="btn small" aria-label="ลบผู้เล่น"${roster.length <= 2 ? ' disabled' : ''}>✕</button></div>`).join('');
@@ -434,7 +488,6 @@
   }
   function readRoster() {
     roster = [...document.querySelectorAll('.player-row')].map((row) => ({
-      token: row.querySelector('select').value,
       name: row.querySelector('input[type=text]').value.trim(),
       bot: row.querySelector('input[type=checkbox]').checked,
     }));
@@ -448,33 +501,34 @@
   });
   $('#btn-add').onclick = () => {
     readRoster();
-    const token = TOKENS.find((t) => !roster.some((r) => r.token === t));
-    roster.push({ name: '', token });
+    roster.push({ name: '' });
     renderRoster();
   };
   $('#setup-form').onsubmit = (e) => {
     e.preventDefault();
     readRoster();
     const f = e.target.elements;
-    const err = $('#setup-error');
-    if (new Set(roster.map((r) => r.token)).size < roster.length) { err.textContent = 'ตัวเดินซ้ำกัน เลือกคนละตัวนะ'; return; }
-    const opt = { rounds: +f.rounds.value, target: +f.target.value, minutes: +f.minutes.value, missions: f.missions.checked };
-    if (!opt.rounds && !opt.target && !opt.minutes) { err.textContent = 'เลือกวิธีจบเกมอย่างน้อย 1 อย่าง'; return; }
-    err.textContent = '';
+    const limit = f.limit.value;
+    const opt = {
+      minutes: limit[0] === 'm' ? +limit.slice(1) : 0,
+      rounds: limit[0] === 'r' ? +limit.slice(1) : 0,
+      startCash: +f.cash.value, jackpot: f.jackpot.checked,
+    };
     store.set('roster', roster);
     enterGame(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), opt));
   };
 
   /* ---------- เมนู ---------- */
   const RULES = `<h2>📖 วิธีเล่น</h2><ul class="text">
-    <li>ผลัดกันทอยเต๋า 2 ลูก เครื่องเดียวเล่นได้ 2–6 คน ส่งต่อกันได้เลย</li>
-    <li>ตกช่องว่าง ใช้แต้มความสุข (HP) สะสมความทรงจำได้</li>
-    <li>ตกช่องตัวเอง เพิ่มความทรงจำได้สูงสุด 3⭐ ค่าเยี่ยมชมจะสูงขึ้น</li>
-    <li>ตกช่องคนอื่น จ่ายค่าเยี่ยมชม สะสมครบสีได้ ×1.5</li>
-    <li>ผ่านจุดเริ่มต้นรับ ${G.START_BONUS} แต้ม</li>
-    <li>ทอยได้แต้มคู่ เล่นต่ออีก 1 ครั้ง</li>
-    <li>แต้มไม่พอจ่าย ระบบขายคืนของสะสมครึ่งราคา ไม่มีใครตกรอบ</li>
-    <li>จบเกมเมื่อครบรอบ ครบเวลา หรือมีคนถึงเป้า ใครแต้ม + ของสะสมมากสุดชนะ</li>
+    <li>ทอยเต๋าเดินรอบกระดาน ผ่านจุดเริ่มต้นรับ ${baht(G.GO_BONUS)}</li>
+    <li>ตกที่ดินว่าง ซื้อแล้วรับโฉนด คนอื่นมาตกต้องจ่ายค่าเช่า</li>
+    <li>สร้างตึก 4 ระดับ: บ้าน → ตึกแถว → คอนโด → โรงแรม ค่าเช่าสูงขึ้นมาก</li>
+    <li>สร้างได้เมื่อเดินมาตกที่ดินตัวเอง หรือสร้างได้ทุกตาถ้ามีครบสี</li>
+    <li>ช่องเสี่ยงโชคและดวงชะตา ต้องเปิดการ์ด</li>
+    <li>ติดคุก: จ่ายประกันตัว ใช้บัตร หรือลุ้นแต้มคู่ (ครบ 3 ตาจ่ายประกัน)</li>
+    <li>ทอยแต้มคู่ได้ทอยอีก คู่ 3 ครั้งติดเข้าคุก</li>
+    <li>เงินไม่พอจ่าย ต้องขายตึกหรือที่ดินครึ่งราคา ขายหมดยังไม่พอคือล้มละลาย</li>
+    <li>เมื่อจบเกม คนที่เงินสด + ทรัพย์สินมากที่สุดชนะ</li>
   </ul>`;
   $('#btn-rules').onclick = () => modal(RULES);
   $('#btn-new').onclick = () => {
@@ -491,10 +545,10 @@
   document.querySelectorAll('[data-home]').forEach((b) => { b.onclick = goHome; });
   $('#btn-menu').onclick = () => modal('<h2>พักเกม</h2><p>เกมถูกบันทึกอัตโนมัติ</p>', [
     ['เล่นต่อ', null, true], ['วิธีเล่น', () => modal(RULES)], ['กลับหน้าแรก', goHome],
-    ['จบเกมตอนนี้', () => modal('<p class="card-text">จบเกมและนับแต้มเลย?</p>', [['นับแต้ม', () => {
+    ['จบเกมตอนนี้', () => modal('<p class="card-text">จบเกมและนับทรัพย์สินเลย?</p>', [['นับเงิน', () => {
       session++; busy = false; clearTimeout(botTimer);
       shownPos = S.players.map((p) => p.pos);
-      G.finish(S, 'ช่วยกันจบเกม'); save(); render(); showWinner();
+      G.finish(S, 'ตกลงจบเกม'); save(); render(); showWinner();
     }, true], ['ยกเลิก']])],
   ]);
   const soundIcon = () => { $('#btn-sound').textContent = muted ? '🔇' : '🔊'; };
@@ -504,14 +558,16 @@
   $('#btn-full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
   $('#players').addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (b) playerInfo(S.players[+b.dataset.p]);
+    if (b) lands(+b.dataset.p);
   });
+
+  $('#btn-lands').onclick = () => lands(S.turn);
 
   $('#btn-names').onclick = () => {
     const custom = store.get('names', {});
-    const rows = TILES.map((t, i) => (t.group ? `<div class="name-row" style="--c:${GROUPS[t.group].color}">${t.icon}
+    const rows = TILES.map((t, i) => (t.group ? `<div class="name-row" style="--c:${GROUPS[t.group].color}">
       <input type="text" maxlength="18" data-i="${i}" value="${esc(custom[i] || '')}" placeholder="${esc(DEFAULT_NAMES[i])}"></div>` : '')).join('');
-    modal(`<h2>ชื่อช่องของบ้านเรา</h2><p>เว้นว่าง = ใช้ชื่อเดิม</p>${rows}`, [['บันทึก', () => {
+    modal(`<h2>ตั้งชื่อที่ดินเอง</h2><p>เว้นว่าง = ใช้ชื่อเดิม</p>${rows}`, [['บันทึก', () => {
       const next = {};
       document.querySelectorAll('.name-row input').forEach((el) => { if (el.value.trim()) next[el.dataset.i] = el.value.trim(); });
       store.set('names', next);
@@ -539,17 +595,7 @@
   };
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-  function countdown() {
-    const now = new Date();
-    if (now.getMonth() === 0 && now.getDate() <= 15) { $('#countdown').textContent = `🎊 สวัสดีปีใหม่ ${now.getFullYear() + 543}! 🎊`; return; }
-    let s = Math.floor((new Date(now.getFullYear() + 1, 0, 1) - now) / 1000);
-    const d = Math.floor(s / 86400);
-    s %= 86400;
-    const two = (n) => String(n).padStart(2, '0');
-    $('#countdown').textContent = `อีก ${d} วัน ${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)} ถึงปีใหม่`;
-  }
-  countdown();
-  setInterval(() => { if (!$('#home').hidden) countdown(); }, 1000);
+  $('#hero-art').innerHTML = ART.cover();
 
   new ResizeObserver(() => { if (S) renderTokens(); }).observe($('#board'));
   $('#btn-continue').hidden = !store.get('save', null);
