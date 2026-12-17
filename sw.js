@@ -1,7 +1,8 @@
 // เปลี่ยนเลขเวอร์ชันทุกครั้งที่แก้ไฟล์เกม
-const CACHE = 'ny-monopoly-v2';
+const CACHE = 'ny-monopoly-v3';
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'js/art.js', 'js/data.js', 'js/game.js', 'js/ui.js',
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'js/art.js', 'js/data.js', 'js/game.js', 'js/net.js', 'js/board3d.js', 'js/ui.js',
+  'vendor/three.module.min.js', 'vendor/peerjs.min.js',
   'fonts/mitr-thai-400-normal.woff2', 'fonts/mitr-thai-600-normal.woff2',
   'fonts/mitr-latin-400-normal.woff2', 'fonts/mitr-latin-600-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',

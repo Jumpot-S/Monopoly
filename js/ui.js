@@ -1,3 +1,5 @@
+import { createBoard } from './board3d.js';
+
 (function () {
   const { GROUPS, TILES } = DATA;
   const baht = (n) => Game.baht(n);
@@ -23,6 +25,14 @@
   let session = 0; // เปลี่ยนเมื่อออกจากเกม เพื่อยกเลิกแอนิเมชันที่ค้าง
   let shownPos = [];
   let botTimer = 0;
+  let B = null; // ฉาก 3D
+  let glFailed = false;
+  let seats = []; // โฮสต์: การเชื่อมต่อของผู้เล่นแต่ละคน (index เดียวกับ S.players)
+  let lobby = null;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ออนไลน์: เฉพาะผู้เล่นตาปัจจุบันที่ควบคุมได้ ออฟไลน์: ทุกคนในเครื่องเดียว
+  const canControl = () => Net.role === 'off' || S.turn === Net.me;
 
   /* ---------- เสียง ---------- */
   let audio = null;
@@ -86,16 +96,21 @@
     if (drawing) requestAnimationFrame(tick);
   }
 
+
   /* ---------- กล่องข้อความ ---------- */
   const dialog = $('#dialog');
   let locked = false;
+  let modalKind = null; // card | offer = หน้าต่างที่ปิดเองเมื่อสถานะเกมเดินต่อ
+  let refresher = null; // เรียกซ้ำเพื่อวาดหน้าต่างใหม่หลังสถานะเปลี่ยน
   dialog.addEventListener('cancel', (e) => { if (locked) e.preventDefault(); });
   dialog.addEventListener('click', (e) => { if (e.target === dialog && !locked) dialog.close(); });
-  dialog.addEventListener('close', () => { if (!dialog.open && S) scheduleBot(); });
+  dialog.addEventListener('close', () => { modalKind = null; refresher = null; if (S) scheduleBot(); });
 
   // buttons: [ข้อความ, ฟังก์ชัน, เป็นปุ่มหลักไหม]
-  function modal(html, buttons = [['ปิด']], lock = false) {
+  function modal(html, buttons = [['ปิด']], lock = false, kind = null) {
     locked = lock;
+    modalKind = kind;
+    refresher = null;
     clearTimeout(botTimer);
     $('#dialog-body').innerHTML = html + '<div class="row"></div>';
     const row = $('#dialog-body .row:last-child');
@@ -108,32 +123,33 @@
       row.append(b);
     }
     if (!dialog.open) dialog.showModal();
+    modalKind = kind;
   }
+  function closeModal() { locked = false; if (dialog.open) dialog.close(); }
+  const refreshModal = () => { if (dialog.open && refresher) { const f = refresher; f(); } };
 
-  /* ---------- กระดาน ---------- */
-  function cellOf(i) {
-    if (i <= 10) return [11, 11 - i];
-    if (i <= 20) return [11 - (i - 10), 1];
-    if (i <= 30) return [1, 1 + (i - 20)];
-    return [1 + (i - 30), 11];
+  /* ---------- ฉาก 3D ---------- */
+  function ensureBoard() {
+    if (B || glFailed) return B;
+    try {
+      B = createBoard($('#gl'), TILES, GROUPS);
+      B.onPick = (i) => tileInfo(i);
+      const fit = () => { const r = $('#stage').getBoundingClientRect(); B.resize(r.width, r.height); };
+      new ResizeObserver(fit).observe($('#stage'));
+      fit();
+    } catch (err) {
+      glFailed = true;
+      $('#gl-error').hidden = false;
+      console.error(err);
+    }
+    return B;
   }
-  const short = (n) => (n >= 1000 ? `${n / 1000}k` : String(n));
-  function buildBoard() {
-    $('#board').querySelectorAll('.tile').forEach((e) => e.remove());
-    TILES.forEach((t, i) => {
-      const el = document.createElement('button');
-      const [r, c] = cellOf(i);
-      el.type = 'button';
-      el.className = `tile ${t.type}${i % 10 === 0 ? ' corner' : ''}`;
-      el.dataset.i = i;
-      el.style.gridArea = `${r} / ${c}`;
-      if (t.group) el.style.setProperty('--c', GROUPS[t.group].color);
-      el.setAttribute('aria-label', t.name);
-      el.innerHTML = `${t.group ? '<span class="band"></span><span class="bld"></span>' : `<span class="ico">${t.icon}</span>`}
-        <span class="nm">${esc(t.name)}</span>${t.price || t.amount ? `<span class="pr">${short(t.price || t.amount)}</span>` : ''}`;
-      el.onclick = () => tileInfo(i);
-      $('#board').insertBefore(el, $('#center'));
-    });
+  function sync3d() {
+    if (!B) return;
+    B.setOwners(S.owned, S.players);
+    B.setPawns(S.players, shownPos);
+    B.setHere(shownPos[S.turn]);
+    B.setActive(S.phase === 'over' ? -1 : S.turn);
   }
 
   function deed(i) {
@@ -155,9 +171,23 @@
       ${own ? `<p>เจ้าของ: ${chip(S.players[own.owner])} <b>${esc(S.players[own.owner].name)}</b></p>` : ''}</div>`;
   }
 
-  const myTurn = () => !busy && !G.cur(S).bot && ['roll', 'end', 'debt', 'buy'].includes(S.phase);
+
+  const myTurn = () => !busy && canControl() && !G.cur(S).bot && ['roll', 'end', 'debt', 'buy'].includes(S.phase);
+  const sellLabel = (i) => (S.owned[i].level ? `ขายตึก +${baht(G.buildCost(i) / 2)}` : `ขายที่ดิน +${baht(TILES[i].price / 2)}`);
+
+  function manageButtons(root) {
+    root.querySelectorAll('[data-build],[data-sell]').forEach((b) => {
+      b.onclick = () => {
+        const { build } = b.dataset;
+        dispatch(build !== undefined ? 'build' : 'sell', +(build ?? b.dataset.sell));
+      };
+    });
+  }
+  const manageRow = (i, p) => `${G.canBuild(S, i) ? `<button type="button" class="btn small primary" data-build="${i}">🏗️ สร้าง${G.LEVEL_NAMES[S.owned[i].level + 1]} ${baht(G.buildCost(i))}</button>` : ''}
+    <button type="button" class="btn small" data-sell="${i}">${sellLabel(i)}</button>`;
+
   function tileInfo(i) {
-    if (locked) return;
+    if (locked || !S) return;
     const t = TILES[i];
     if (!t.price) {
       const about = {
@@ -172,18 +202,18 @@
       modal(`<div class="big">${t.icon}</div><h2>${esc(t.name)}</h2><p>${about[t.type]}</p>`);
       return;
     }
-    const buttons = [['ปิด']];
-    if (myTurn() && S.owned[i]?.owner === S.turn) {
-      if (G.canBuild(S, i)) buttons.unshift([`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[i].level + 1]} ${baht(G.buildCost(i))}`, () => { act(() => G.build(S, i)); sfx.good(); tileInfo(i); }, true]);
-      buttons.push([sellLabel(i), () => { act(() => G.sell(S, i)); tileInfo(i); }]);
-    }
-    modal(deed(i), buttons);
+    const draw = () => {
+      const mine = myTurn() && S.owned[i]?.owner === S.turn;
+      modal(`${deed(i)}${mine ? `<div class="row">${manageRow(i)}</div>` : ''}`);
+      manageButtons($('#dialog-body'));
+      refresher = () => tileInfo(i);
+    };
+    draw();
   }
-  const sellLabel = (i) => (S.owned[i].level ? `ขายตึก +${baht(G.buildCost(i) / 2)}` : `ขายที่ดิน +${baht(TILES[i].price / 2)}`);
 
   // รายการโฉนดของผู้เล่นคนหนึ่ง พร้อมปุ่มสร้าง/ขายถ้าเป็นตาของเขา
   function lands(id) {
-    if (locked) return;
+    if (locked || !S) return;
     const p = S.players[id];
     const mine = G.propsOf(S, id).sort((a, b) => a - b);
     const manage = id === S.turn && myTurn();
@@ -194,78 +224,28 @@
         const own = S.owned[i];
         return `<li style="--c:${t.group ? GROUPS[t.group].color : '#4a3b32'}"><span class="mini">${ART.building(own.level, p.color) || t.icon || '🌱'}</span>
           <span class="grow">${esc(t.name)}<small>${t.type === 'prop' ? G.LEVEL_NAMES[own.level] + ' · ' : ''}ค่าเช่า ${t.type === 'util' ? 'ตามเต๋า' : baht(G.rentOf(S, i))}</small></span>
-          ${manage && G.canBuild(S, i) ? `<button type="button" class="btn small primary" data-build="${i}">สร้าง ${baht(G.buildCost(i))}</button>` : ''}
-          ${manage ? `<button type="button" class="btn small" data-sell="${i}">${sellLabel(i)}</button>` : ''}</li>`;
+          ${manage ? manageRow(i) : ''}</li>`;
       }).join('') || '<li>ยังไม่มีโฉนด</li>'}</ul>`, [['ปิด']]);
-    $('#dialog-body').querySelectorAll('[data-build],[data-sell]').forEach((b) => {
-      b.onclick = () => {
-        const { build, sell } = b.dataset;
-        act(() => (build !== undefined ? G.build(S, +build) : G.sell(S, +sell)));
-        (build !== undefined ? sfx.good : sfx.step)();
-        lands(id);
-      };
-    });
-  }
-
-  function renderTokens() {
-    const layer = $('#tokens');
-    const board = $('#board');
-    while (layer.children.length < S.players.length) layer.append(document.createElement('div'));
-    while (layer.children.length > S.players.length) layer.lastChild.remove();
-    S.players.forEach((p, id) => {
-      const el = layer.children[id];
-      el.hidden = p.out;
-      if (p.out) return;
-      const at = shownPos[id];
-      const tile = board.querySelector(`[data-i="${at}"]`);
-      const mates = S.players.filter((q) => !q.out && shownPos[q.id] === at).map((q) => q.id);
-      const k = mates.indexOf(id);
-      const spread = mates.length > 1 ? tile.offsetWidth * 0.24 : 0;
-      const dx = spread * ((k % 3) - (Math.min(mates.length, 3) - 1) / 2);
-      const dy = mates.length > 3 ? spread * (k < 3 ? -1 : 1) : 0;
-      el.className = 'token' + (id === S.turn ? ' active' : '');
-      if (el.dataset.c !== p.color) { el.innerHTML = ART.pawn(p.color); el.dataset.c = p.color; }
-      el.style.left = tile.offsetLeft + tile.offsetWidth / 2 + dx + 'px';
-      el.style.top = tile.offsetTop + tile.offsetHeight / 2 + dy + 'px';
-    });
-  }
-
-  function setDie(el, n) {
-    const spots = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]][n];
-    el.innerHTML = [...Array(9).keys()].map((i) => (spots.includes(i) ? '<i></i>' : '<span></span>')).join('');
-    el.setAttribute('aria-label', String(n));
+    manageButtons($('#dialog-body'));
+    refresher = () => lands(id);
   }
 
   function render() {
     const p = G.cur(S);
+    if (modalKind === 'card' && S.phase !== 'card') closeModal();
+    if (modalKind === 'offer' && S.phase !== 'buy') closeModal();
     const left = S.opt.minutes ? Math.max(0, Math.ceil(S.opt.minutes - (Date.now() - S.startedAt) / 60000)) : 0;
-    $('#status').textContent = `รอบ ${S.round}${S.opt.rounds ? '/' + S.opt.rounds : ''}` +
+    $('#status').textContent = `${Net.role !== 'off' ? '🌐 ' + Net.code + ' · ' : ''}รอบ ${S.round}${S.opt.rounds ? '/' + S.opt.rounds : ''}` +
       (S.opt.minutes ? ` · ${left ? `เหลือ ${left} นาที` : 'รอบสุดท้าย!'}` : '');
     $('#pot').innerHTML = S.opt.jackpot ? `<small>กองกลาง</small>${baht(S.pot)}` : '';
-    document.querySelectorAll('.tile').forEach((el) => {
-      const i = +el.dataset.i;
-      const own = S.owned[i];
-      el.classList.toggle('owned', !!own);
-      el.classList.toggle('built', !!own?.level);
-      el.classList.toggle('here', shownPos[S.turn] === i);
-      if (own) el.style.setProperty('--own', S.players[own.owner].color);
-      const bld = el.querySelector('.bld');
-      const key = own ? `${own.level}-${own.owner}` : '';
-      if (bld && bld.dataset.key !== key) {
-        bld.dataset.key = key;
-        bld.innerHTML = own ? ART.building(own.level, S.players[own.owner].color) : '';
-      }
-    });
     $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
-      <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
+      <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}${Net.role !== 'off' && q.id === Net.me ? ' (คุณ)' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
       <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}</small></button></li>`).join('');
     $('#log').innerHTML = S.log.map((l) => `<li>${esc(l)}</li>`).join('');
     $('#turn-name').innerHTML = `${chip(p)} ตาของ ${esc(p.name)}`;
     $('#message').textContent = S.log[0] || 'กดทอยเต๋าเพื่อเริ่มเกม';
-    $('#where').textContent = `อยู่ที่ ${TILES[shownPos[S.turn]].name}`;
-    S.dice.forEach((n, i) => setDie(document.querySelectorAll('.die')[i], n));
+    sync3d();
     renderActions();
-    renderTokens();
   }
 
   function renderActions() {
@@ -285,67 +265,127 @@
     };
     if (S.phase === 'over') { add('ดูผลคะแนน', showWinner, true); return; }
     if (p.bot) { box.textContent = '🤖 กำลังคิด…'; return; }
+    if (!canControl()) { box.textContent = `⏳ รอ ${p.name}…`; return; }
     const here = p.pos;
     if (S.phase === 'roll') {
-      add('🎲 ทอยเต๋า', doRoll, true);
+      add('🎲 ทอยเต๋า', () => dispatch('roll'), true);
       if (p.jail) {
-        add(`ประกันตัว ${baht(G.BAIL)}`, () => act(() => G.leaveJail(S, 'pay')), false, p.cash < G.BAIL);
-        if (p.passes) add('🎫 ใช้บัตร', () => act(() => G.leaveJail(S, 'pass')));
+        add(`ประกันตัว ${baht(G.BAIL)}`, () => dispatch('jail', 'pay'), false, p.cash < G.BAIL);
+        if (p.passes) add('🎫 ใช้บัตร', () => dispatch('jail', 'pass'));
       }
     } else if (S.phase === 'buy') {
       add('📜 ดูโฉนด / ซื้อ', offer, true);
-      add('ไม่ซื้อ', () => act(() => G.skip(S)));
+      add('ไม่ซื้อ', () => dispatch('skip'));
     } else if (S.phase === 'card') {
       add('🃏 เปิดการ์ด', showCard, true);
     } else if (S.phase === 'debt') {
       const need = G.total(S.debt.payees);
-      if (p.cash >= need) add(`จ่าย ${baht(need)}`, () => act(() => G.settle(S)), true);
+      if (p.cash >= need) add(`จ่าย ${baht(need)}`, () => dispatch('settle'), true);
       else if (G.canRaise(S)) {
         add(`ต้องจ่าย ${baht(need)}: เลือกขาย`, () => lands(S.turn), true);
-        add('ขายให้อัตโนมัติ', () => act(() => G.autoSettle(S)));
-      } else add('💸 ล้มละลาย', () => act(() => G.autoSettle(S)), true);
+        add('ขายให้อัตโนมัติ', () => dispatch('auto'));
+      } else add('💸 ล้มละลาย', () => dispatch('auto'), true);
     } else if (S.phase === 'end') {
       const offerBuild = S.canBuild === here && G.canBuild(S, here);
-      if (offerBuild) add(`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[here].level + 1]} (${baht(G.buildCost(here))})`, () => { act(() => G.build(S, here)); sfx.good(); }, true);
-      add(S.again && !p.jail && !p.out ? '🎲 แต้มคู่! ทอยอีก' : 'จบตา ➜', nextTurn, !offerBuild);
+      if (offerBuild) add(`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[here].level + 1]} (${baht(G.buildCost(here))})`, () => dispatch('build', here), true);
+      add(S.again && !p.jail && !p.out ? '🎲 แต้มคู่! ทอยอีก' : 'จบตา ➜', () => dispatch('end'), !offerBuild);
     }
   }
 
   function save() {
+    if (Net.role !== 'off') return;
     store.set('save', S && S.phase !== 'over' ? { state: S, at: Date.now() } : null);
   }
-  function act(fn) {
-    if (busy) return;
-    fn();
-    save();
-    render();
-    scheduleBot();
+
+  /* ---------- คำสั่ง: ออฟไลน์/โฮสต์รันเอง ผู้เล่นออนไลน์ส่งไปให้โฮสต์ ---------- */
+  const CMD = {
+    roll: (s) => G.roll(s),
+    buy: (s) => G.buy(s),
+    skip: (s) => G.skip(s),
+    build: (s, i) => G.build(s, i),
+    sell: (s, i) => G.sell(s, i),
+    jail: (s, how) => G.leaveJail(s, how),
+    settle: (s) => G.settle(s),
+    auto: (s) => G.autoSettle(s),
+    card: (s) => G.resolveCard(s),
+    end: (s) => G.endTurn(s),
+  };
+  let pending = false;
+  function dispatch(cmd, arg) {
+    if (!S || busy) return;
+    if (Net.role === 'guest') {
+      if (pending) return;
+      pending = true;
+      setTimeout(() => { pending = false; }, 4000);
+      Net.send({ t: 'cmd', cmd, arg });
+      return;
+    }
+    run(cmd, arg);
   }
 
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function run(cmd, arg) {
+    if (busy || !S || !CMD[cmd]) return;
+    busy = true;
+    const mine = session;
+    const r = CMD[cmd](S, arg);
+    const events = Array.isArray(r) ? r : [];
+    if (cmd === 'buy' || cmd === 'build') sfx.good();
+    else if (cmd === 'sell') sfx.step();
+    save();
+    if (Net.role === 'host') Net.broadcast({ t: 'state', state: S, events });
+    renderActions();
+    await animate(events);
+    if (mine !== session) return;
+    busy = false;
+    shownPos = S.players.map((p) => p.pos);
+    render();
+    if (S.phase === 'over') showWinner();
+    else { prompt(); refreshModal(); }
+  }
+
+  let chain = Promise.resolve();
+  function onState(msg) {
+    chain = chain.then(async () => {
+      if (!S) return;
+      pending = false;
+      if (modalKind) closeModal();
+      const mine = session;
+      busy = true;
+      S = msg.state;
+      renderActions();
+      await animate(msg.events || []);
+      if (mine !== session) return;
+      busy = false;
+      shownPos = S.players.map((p) => p.pos);
+      render();
+      if (S.phase === 'over') showWinner();
+      else { prompt(); refreshModal(); }
+    });
+  }
+
   async function animate(events) {
     const mine = session;
     for (const e of events) {
       if (e.type === 'dice') {
         sfx.dice();
-        const dice = document.querySelectorAll('.die');
-        dice.forEach((d) => d.classList.add('rolling'));
-        for (let i = 0; i < 6; i++) {
-          dice.forEach((d) => setDie(d, 1 + Math.floor(Math.random() * 6)));
-          await wait(90);
-        }
+        await (B ? B.rollDice(e.dice, 1000) : wait(600));
         if (mine !== session) return;
-        dice.forEach((d, i) => { d.classList.remove('rolling'); setDie(d, e.dice[i]); });
         await wait(250);
       } else if (e.type === 'move') {
         const dir = e.forward === false ? -1 : 1;
-        if (e.jump) { shownPos[e.player] = e.to; sfx.bad(); renderTokens(); await wait(400); }
+        if (e.jump) {
+          shownPos[e.player] = e.to;
+          sfx.bad();
+          B?.movePawn(e.player, e.to, 550, 2.2);
+          await wait(600);
+        }
         while (shownPos[e.player] !== e.to) {
           if (mine !== session) return;
           shownPos[e.player] = (shownPos[e.player] + dir + TILES.length) % TILES.length;
           sfx.step();
-          renderTokens();
-          await wait(150);
+          B?.movePawn(e.player, shownPos[e.player], 150);
+          B?.setHere(shownPos[S.turn]);
+          await wait(155);
         }
       } else if (e.type === 'money') {
         (e.amount > 0 ? sfx.good : sfx.bad)();
@@ -363,37 +403,22 @@
     setTimeout(() => el.remove(), 1800);
   }
 
-  // รันคำสั่งเอนจินที่มีการเคลื่อนไหว
-  async function play(fn) {
-    if (busy) return;
-    busy = true;
-    const mine = session;
-    const events = fn();
-    save();
-    renderActions();
-    await animate(events);
-    if (mine !== session) return;
-    busy = false;
-    shownPos = S.players.map((p) => p.pos);
-    render();
-    prompt();
-  }
   // เปิดหน้าต่างที่ต้องให้ผู้เล่นตัดสินใจต่อ
   function prompt() {
     if (S.phase === 'card') showCard();
-    else if (S.phase === 'buy' && !G.cur(S).bot) offer();
+    else if (S.phase === 'buy' && canControl() && !G.cur(S).bot) offer();
     else scheduleBot();
   }
-  const doRoll = () => play(() => G.roll(S));
 
   function offer() {
     const p = G.cur(S);
     const t = TILES[p.pos];
     modal(`${deed(p.pos)}<p>เงินสดของคุณ ${baht(p.cash)}</p>`, [
-      [`ซื้อ ${baht(t.price)}`, () => { act(() => G.buy(S)); sfx.good(); }, true],
-      ['ไม่ซื้อ', () => act(() => G.skip(S))],
-    ]);
+      [`ซื้อ ${baht(t.price)}`, () => dispatch('buy'), true],
+      ['ไม่ซื้อ', () => dispatch('skip')],
+    ], false, 'offer');
   }
+
   function showCard() {
     const c = G.cardData(S.card);
     const p = G.cur(S);
@@ -401,14 +426,20 @@
     const stake = c.gain ? `รับ ${baht(c.gain)}` : c.lose ? `จ่าย ${baht(c.lose)}` : c.each ? `รับคนละ ${baht(c.each)}`
       : c.give ? `ให้คนละ ${baht(c.give)}` : c.repair ? `ระดับละ ${baht(c.repair)}` : '';
     beep([500, 700, 900], 0.06);
-    modal(`<div class="flip ${S.card.kind}"><div class="big">${luck ? '❓' : '💌'}</div><h2>${luck ? 'เสี่ยงโชค' : 'ดวงชะตา'}</h2>
-      <p>${chip(p)} <b>${esc(p.name)}</b></p><p class="card-text">${esc(c.text)}</p><p><b>${stake}</b></p></div>`,
-    [['ตกลง', () => play(() => G.resolveCard(S)), true]], true);
-  }
-
-  function nextTurn() {
-    act(() => G.endTurn(S));
-    if (S.phase === 'over') showWinner();
+    const html = `<div class="flip ${S.card.kind}"><div class="big">${luck ? '❓' : '💌'}</div><h2>${luck ? 'เสี่ยงโชค' : 'ดวงชะตา'}</h2>
+      <p>${chip(p)} <b>${esc(p.name)}</b></p><p class="card-text">${esc(c.text)}</p><p><b>${stake}</b></p></div>`;
+    const online = Net.role !== 'off';
+    if (online && p.bot) {
+      modal(html, [], true, 'card');
+      if (Net.role === 'host') {
+        const mine = session;
+        setTimeout(() => { if (mine === session && S.phase === 'card') dispatch('card'); }, 2400);
+      }
+    } else if (!canControl()) {
+      modal(`${html}<p>⏳ รอ ${esc(p.name)} กดตกลง…</p>`, [], true, 'card');
+    } else {
+      modal(html, [['ตกลง', () => dispatch('card'), true]], true, 'card');
+    }
   }
 
   function showWinner() {
@@ -418,27 +449,27 @@
     firework(5);
     setTimeout(() => firework(4), 700);
     modal(`<div class="big">🏆</div><h2>${esc(w.name)} เป็นเศรษฐี!</h2><p>${esc(S.reason)}</p><ul class="rank">${list}</ul>`,
-    [['กลับหน้าแรก', goHome, true], ['ดูกระดาน']]);
+      [['กลับหน้าแรก', goHome, true], ['ดูกระดาน']]);
   }
 
   function scheduleBot() {
     clearTimeout(botTimer);
-    if (!S || busy || dialog.open || S.phase === 'over' || !G.cur(S).bot) return;
+    if (!S || busy || dialog.open || S.phase === 'over' || Net.role === 'guest' || !G.cur(S).bot) return;
     botTimer = setTimeout(() => {
       const p = G.cur(S);
       // สร้างตึกเมื่อยังเหลือเงินสำรอง
       if (S.phase === 'roll' || S.phase === 'end') {
         const i = G.propsOf(S, p.id).find((j) => G.canBuild(S, j) && p.cash - G.buildCost(j) >= 2000);
-        if (i !== undefined) { act(() => G.build(S, i)); return; }
+        if (i !== undefined) { run('build', i); return; }
       }
       if (S.phase === 'roll') {
-        if (p.jail && p.passes) act(() => G.leaveJail(S, 'pass'));
-        else if (p.jail && p.cash > 4000) act(() => G.leaveJail(S, 'pay'));
-        else doRoll();
-      } else if (S.phase === 'buy') act(() => (p.cash - TILES[p.pos].price >= 1000 ? G.buy(S) : G.skip(S)));
+        if (p.jail && p.passes) run('jail', 'pass');
+        else if (p.jail && p.cash > 4000) run('jail', 'pay');
+        else run('roll');
+      } else if (S.phase === 'buy') run(p.cash - TILES[p.pos].price >= 1000 ? 'buy' : 'skip');
       else if (S.phase === 'card') showCard();
-      else if (S.phase === 'debt') act(() => G.autoSettle(S));
-      else if (S.phase === 'end') nextTurn();
+      else if (S.phase === 'debt') run('auto');
+      else if (S.phase === 'end') run('end');
     }, 900);
   }
 
@@ -450,9 +481,16 @@
   function goHome() {
     session++;
     busy = false;
+    pending = false;
     clearTimeout(botTimer);
+    closeModal();
     save();
+    if (Net.role === 'host') Net.broadcast({ t: 'closed' });
+    Net.close();
+    B?.stop();
     S = null;
+    lobby = null;
+    seats = [];
     $('#btn-continue').hidden = !store.get('save', null);
     show('home');
   }
@@ -465,18 +503,37 @@
   function enterGame(state) {
     session++;
     busy = false;
+    pending = false;
+    closeModal();
     S = state;
     shownPos = S.players.map((p) => p.pos);
     applyNames();
-    buildBoard();
     show('game');
+    if (ensureBoard()) {
+      B.refreshTextures();
+      B.setDice(S.dice);
+      B.start();
+      const r = $('#stage').getBoundingClientRect();
+      B.resize(r.width, r.height);
+      B.resetView();
+    }
     render();
     save();
     keepAwake();
     prompt();
   }
 
-  /* ---------- ตั้งค่าผู้เล่น ---------- */
+  /* ---------- ตั้งค่าผู้เล่น (เครื่องเดียว) ---------- */
+  function readOpts(root) {
+    const q = (n) => root.querySelector(`[name=${n}]`);
+    const limit = q('limit').value;
+    return {
+      minutes: limit[0] === 'm' ? +limit.slice(1) : 0,
+      rounds: limit[0] === 'r' ? +limit.slice(1) : 0,
+      startCash: +q('cash').value,
+      jackpot: q('jackpot').checked,
+    };
+  }
   let roster = store.get('roster', [{ name: 'ผู้เล่น 1' }, { name: 'ผู้เล่น 2', bot: true }]);
   function renderRoster() {
     $('#player-rows').innerHTML = roster.map((r, i) => `<div class="player-row" data-i="${i}">
@@ -507,15 +564,170 @@
   $('#setup-form').onsubmit = (e) => {
     e.preventDefault();
     readRoster();
-    const f = e.target.elements;
-    const limit = f.limit.value;
-    const opt = {
-      minutes: limit[0] === 'm' ? +limit.slice(1) : 0,
-      rounds: limit[0] === 'r' ? +limit.slice(1) : 0,
-      startCash: +f.cash.value, jackpot: f.jackpot.checked,
-    };
     store.set('roster', roster);
-    enterGame(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), opt));
+    Net.close();
+    enterGame(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), readOpts(e.target)));
+  };
+
+  /* ---------- ออนไลน์ ---------- */
+  const myName = () => ($('#on-name').value.trim() || 'ผู้เล่น').slice(0, 14);
+  const optSummary = (o) => `${o.minutes ? o.minutes + ' นาที' : o.rounds ? o.rounds + ' รอบ' : 'เล่นจนเหลือคนเดียว'} · เงินเริ่มต้น ${baht(o.startCash)}`;
+  const inviteLink = () => `${location.origin}${location.pathname}?room=${Net.code}`;
+
+  function renderLobby() {
+    const host = Net.role === 'host';
+    $('#lobby-code').textContent = Net.code || '-----';
+    $('#lobby-list').innerHTML = lobby.players.map((p, i) => `<li style="--c:${COLORS[i]}"><span class="grow">${esc(p.name)}${p.bot ? ' 🤖' : ''}
+      ${i === 0 ? '<small>(โฮสต์)</small>' : ''}${i === lobby.you ? '<small> (คุณ)</small>' : ''}</span>
+      ${host && i > 0 ? `<button type="button" class="btn small" data-kick="${i}" aria-label="เอาออก">✕</button>` : ''}</li>`).join('');
+    $('#lobby-opts').hidden = !host;
+    $('#btn-start').hidden = !host;
+    $('#btn-start').disabled = lobby.players.length < 2;
+    $('#btn-lobby-bot').disabled = lobby.players.length >= 6;
+    $('#lobby-wait').hidden = host;
+    $('#lobby-wait').textContent = `รอโฮสต์กดเริ่มเกม… (${optSummary(lobby.opt)})`;
+  }
+  function pushLobby() {
+    renderLobby();
+    const pub = lobby.players.map(({ name, bot }) => ({ name, bot }));
+    seats = lobby.players.map((p) => p.conn || null);
+    Net.conns = new Map(seats.map((c, i) => [i, c]).filter(([, c]) => c));
+    lobby.players.forEach((p, i) => { if (p.conn) Net.sendTo(p.conn, { t: 'lobby', players: pub, you: i, opt: lobby.opt, code: Net.code }); });
+  }
+  const failOnline = (text) => { Net.close(); $('#online-error').textContent = text; show('online'); };
+
+  function hostRoom() {
+    if (!Net.available()) { $('#online-error').textContent = 'โหลดระบบออนไลน์ไม่สำเร็จ ลองรีเฟรชหน้า'; return; }
+    store.set('myname', $('#on-name').value.trim());
+    $('#online-error').textContent = 'กำลังสร้างห้อง…';
+    Net.hostRoom({
+      onOpen() {
+        lobby = { players: [{ name: myName(), bot: false }], opt: readOpts($('#lobby-opts')), you: 0 };
+        $('#lobby-error').textContent = '';
+        show('lobby');
+        pushLobby();
+      },
+      onError: failOnline,
+      onJoin(conn, hello) {
+        if (S || !lobby) { Net.sendTo(conn, { t: 'reject', reason: 'ห้องนี้เริ่มเล่นไปแล้ว' }); setTimeout(() => conn.close(), 300); return; }
+        if (lobby.players.length >= 6) { Net.sendTo(conn, { t: 'reject', reason: 'ห้องเต็มแล้ว (สูงสุด 6 คน)' }); setTimeout(() => conn.close(), 300); return; }
+        lobby.players.push({ name: String(hello.name || 'ผู้เล่น').slice(0, 14), bot: false, conn });
+        pushLobby();
+      },
+      onMsg(conn, msg) {
+        const idx = seats.indexOf(conn);
+        if (idx > 0 && msg.t === 'cmd') hostCmd(idx, msg);
+      },
+      onLeave(conn) {
+        const idx = seats.indexOf(conn);
+        if (idx < 1) return;
+        if (S) {
+          const p = S.players[idx];
+          if (p.bot) return;
+          p.bot = true;
+          p.name += ' (ออก)';
+          S.log.unshift(`${p.name} หลุดจากห้อง บอทเล่นแทน`);
+          seats[idx] = null;
+          Net.conns.delete(idx);
+          Net.broadcast({ t: 'state', state: S, events: [] });
+          if (!busy) { render(); prompt(); }
+        } else if (lobby) {
+          lobby.players.splice(idx, 1);
+          pushLobby();
+        }
+      },
+    });
+  }
+
+  function hostCmd(idx, msg) {
+    if (!S || S.phase === 'over' || idx !== S.turn || !(msg.cmd in CMD)) return;
+    const a = msg.arg;
+    if ((msg.cmd === 'build' || msg.cmd === 'sell') && !(Number.isInteger(a) && a >= 0 && a < TILES.length)) return;
+    if (msg.cmd === 'jail' && a !== 'pay' && a !== 'pass') return;
+    const tryRun = (n = 0) => {
+      if (!busy) run(msg.cmd, a);
+      else if (n < 25) setTimeout(() => tryRun(n + 1), 200);
+    };
+    tryRun();
+  }
+
+  function joinRoom(code) {
+    if (!Net.available()) { $('#online-error').textContent = 'โหลดระบบออนไลน์ไม่สำเร็จ ลองรีเฟรชหน้า'; return; }
+    code = Net.clean(code);
+    if (code.length !== 5) { $('#online-error').textContent = 'รหัสห้องมี 5 ตัวอักษร'; return; }
+    store.set('myname', $('#on-name').value.trim());
+    $('#online-error').textContent = 'กำลังเข้าห้อง…';
+    Net.joinRoom(code, myName(), {
+      onOpen() { Net.code = code; },
+      onError: failOnline,
+      onClose() {
+        if (!S && !lobby) return;
+        closeModal();
+        const wasPlaying = !!S;
+        goHome();
+        modal(`<h2>หลุดจากห้อง</h2><p>${wasPlaying ? 'การเชื่อมต่อกับโฮสต์ขาดหาย' : 'โฮสต์ปิดห้อง'}</p>`);
+      },
+      onMsg(msg) {
+        if (msg.t === 'lobby') {
+          Net.me = msg.you;
+          Net.code = msg.code || code;
+          lobby = { players: msg.players, opt: msg.opt, you: msg.you };
+          if (!S) { show('lobby'); $('#lobby-error').textContent = ''; renderLobby(); }
+        } else if (msg.t === 'reject') {
+          failOnline(msg.reason);
+        } else if (msg.t === 'start') {
+          Net.me = msg.you;
+          enterGame(msg.state);
+        } else if (msg.t === 'state') {
+          onState(msg);
+        } else if (msg.t === 'closed') {
+          const wasPlaying = !!S;
+          goHome();
+          modal(`<h2>โฮสต์ปิดห้องแล้ว</h2><p>${wasPlaying ? 'เกมนี้จบลงแล้ว' : 'กลับไปสร้างหรือเข้าห้องใหม่ได้'}</p>`);
+        }
+      },
+    });
+  }
+
+  $('#btn-online').onclick = () => {
+    $('#on-name').value ||= store.get('myname', '');
+    $('#online-error').textContent = '';
+    show('online');
+  };
+  $('#btn-create').onclick = hostRoom;
+  $('#online-form').onsubmit = (e) => { e.preventDefault(); joinRoom($('#on-code').value); };
+  $('#on-code').addEventListener('input', (e) => { e.target.value = Net.clean(e.target.value); });
+  $('#lobby-opts').addEventListener('change', () => { if (lobby && Net.role === 'host') { lobby.opt = readOpts($('#lobby-opts')); pushLobby(); } });
+  $('#btn-lobby-bot').onclick = () => {
+    if (!lobby || lobby.players.length >= 6) return;
+    const n = lobby.players.filter((p) => p.bot).length + 1;
+    lobby.players.push({ name: `บอท ${n}`, bot: true });
+    pushLobby();
+  };
+  $('#lobby-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-kick]');
+    if (!b || Net.role !== 'host') return;
+    const [gone] = lobby.players.splice(+b.dataset.kick, 1);
+    if (gone.conn) { Net.sendTo(gone.conn, { t: 'reject', reason: 'โฮสต์เอาคุณออกจากห้อง' }); setTimeout(() => gone.conn.close(), 300); }
+    pushLobby();
+  });
+  $('#btn-copy').onclick = async () => {
+    const url = inviteLink();
+    try {
+      if (navigator.share) await navigator.share({ title: 'เกมเศรษฐี', text: `มาเล่นเกมเศรษฐีด้วยกัน รหัสห้อง ${Net.code}`, url });
+      else { await navigator.clipboard.writeText(url); $('#btn-copy').textContent = '✅ คัดลอกแล้ว'; setTimeout(() => { $('#btn-copy').textContent = '📋 คัดลอกลิงก์เชิญ'; }, 1800); }
+    } catch { $('#lobby-error').textContent = `ลิงก์เชิญ: ${url}`; }
+  };
+  $('#btn-leave').onclick = goHome;
+  $('#btn-start').onclick = () => {
+    if (Net.role !== 'host' || lobby.players.length < 2) return;
+    const opt = readOpts($('#lobby-opts'));
+    const state = G.newGame(lobby.players.map((p, i) => ({ name: p.name, bot: p.bot, color: COLORS[i] })), opt);
+    seats = lobby.players.map((p) => p.conn || null);
+    Net.conns = new Map(seats.map((c, i) => [i, c]).filter(([, c]) => c));
+    seats.forEach((c, i) => { if (c) Net.sendTo(c, { t: 'start', state, you: i }); });
+    Net.me = 0;
+    enterGame(state);
   };
 
   /* ---------- เมนู ---------- */
@@ -529,6 +741,7 @@
     <li>ทอยแต้มคู่ได้ทอยอีก คู่ 3 ครั้งติดเข้าคุก</li>
     <li>เงินไม่พอจ่าย ต้องขายตึกหรือที่ดินครึ่งราคา ขายหมดยังไม่พอคือล้มละลาย</li>
     <li>เมื่อจบเกม คนที่เงินสด + ทรัพย์สินมากที่สุดชนะ</li>
+    <li>เล่นออนไลน์: ลาก/หมุนกระดานเพื่อเปลี่ยนมุมมอง แตะช่องเพื่อดูโฉนด</li>
   </ul>`;
   $('#btn-rules').onclick = () => modal(RULES);
   $('#btn-new').onclick = () => {
@@ -540,28 +753,38 @@
     const saved = store.get('save', null);
     if (!saved) return;
     saved.state.startedAt += Date.now() - saved.at; // ไม่นับเวลาที่พักไว้
+    Net.close();
     enterGame(saved.state);
   };
   document.querySelectorAll('[data-home]').forEach((b) => { b.onclick = goHome; });
-  $('#btn-menu').onclick = () => modal('<h2>พักเกม</h2><p>เกมถูกบันทึกอัตโนมัติ</p>', [
-    ['เล่นต่อ', null, true], ['วิธีเล่น', () => modal(RULES)], ['กลับหน้าแรก', goHome],
-    ['จบเกมตอนนี้', () => modal('<p class="card-text">จบเกมและนับทรัพย์สินเลย?</p>', [['นับเงิน', () => {
-      session++; busy = false; clearTimeout(botTimer);
-      shownPos = S.players.map((p) => p.pos);
-      G.finish(S, 'ตกลงจบเกม'); save(); render(); showWinner();
-    }, true], ['ยกเลิก']])],
-  ]);
+  $('#btn-menu').onclick = () => {
+    const online = Net.role !== 'off';
+    const items = [['เล่นต่อ', null, true], ['วิธีเล่น', () => modal(RULES)]];
+    items.push([online ? (Net.role === 'host' ? 'ปิดห้อง / ออก' : 'ออกจากห้อง') : 'กลับหน้าแรก', goHome]);
+    if (Net.role !== 'guest') {
+      items.push(['จบเกมตอนนี้', () => modal('<p class="card-text">จบเกมและนับทรัพย์สินเลย?</p>', [['นับเงิน', () => {
+        session++; busy = false; clearTimeout(botTimer);
+        shownPos = S.players.map((p) => p.pos);
+        G.finish(S, 'ตกลงจบเกม');
+        save();
+        if (Net.role === 'host') Net.broadcast({ t: 'state', state: S, events: [] });
+        render();
+        showWinner();
+      }, true], ['ยกเลิก']])]);
+    }
+    modal(`<h2>พักเกม</h2><p>${online ? (Net.role === 'host' ? 'ถ้าโฮสต์ออก ห้องจะปิด' : 'ถ้าออก บอทจะเล่นแทนคุณ') : 'เกมถูกบันทึกอัตโนมัติ'}</p>`, items);
+  };
   const soundIcon = () => { $('#btn-sound').textContent = muted ? '🔇' : '🔊'; };
   $('#btn-sound').onclick = () => { muted = !muted; store.set('muted', muted); soundIcon(); };
   soundIcon();
+  $('#btn-view').onclick = () => B?.resetView();
   $('#btn-full').hidden = !document.documentElement.requestFullscreen;
   $('#btn-full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
   $('#players').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (b) lands(+b.dataset.p);
   });
-
-  $('#btn-lands').onclick = () => lands(S.turn);
+  $('#btn-lands').onclick = () => lands(Net.role === 'off' ? S.turn : Net.me);
 
   $('#btn-names').onclick = () => {
     const custom = store.get('names', {});
@@ -574,6 +797,7 @@
       applyNames();
     }, true], ['ยกเลิก']]);
   };
+
 
   /* ---------- ติดตั้ง / ออฟไลน์ ---------- */
   let installPrompt = null;
@@ -596,7 +820,14 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   $('#hero-art').innerHTML = ART.cover();
-
-  new ResizeObserver(() => { if (S) renderTokens(); }).observe($('#board'));
   $('#btn-continue').hidden = !store.get('save', null);
+
+  // เข้าห้องจากลิงก์เชิญ ?room=XXXXX
+  const invited = Net.clean(new URLSearchParams(location.search).get('room'));
+  if (invited) {
+    $('#on-name').value = store.get('myname', '');
+    $('#on-code').value = invited;
+    show('online');
+  }
+  window.__rich = { state: () => S, board: () => B, net: Net, refresh: () => { shownPos = S.players.map((p) => p.pos); render(); } };
 })();

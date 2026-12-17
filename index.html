@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>เกมเศรษฐี</title>
-  <meta name="description" content="เกมเศรษฐีกระดาน ซื้อที่ดิน อัปเกรดตึก เปิดการ์ด เล่นได้ทั้งคอมและมือถือ">
+  <title>เกมเศรษฐี 3D</title>
+  <meta name="description" content="เกมเศรษฐีกระดาน 3 มิติ ซื้อที่ดิน อัปเกรดตึก เปิดการ์ด เล่นออนไลน์กับเพื่อนได้ ทั้งคอมและมือถือ">
   <meta name="theme-color" content="#3b2417">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="เกมเศรษฐี">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
@@ -25,7 +26,8 @@
     </div>
     <div class="menu">
       <button id="btn-continue" class="btn primary" hidden>▶ เล่นต่อเกมเดิม</button>
-      <button id="btn-new" class="btn primary">🎉 เริ่มเกมใหม่</button>
+      <button id="btn-online" class="btn primary">🌐 เล่นออนไลน์กับเพื่อน</button>
+      <button id="btn-new" class="btn">🎲 เล่นเครื่องเดียว</button>
       <button id="btn-rules" class="btn">📖 วิธีเล่น</button>
       <button id="btn-names" class="btn">✏️ ตั้งชื่อที่ดินเอง</button>
       <button id="btn-install" class="btn">📲 ติดตั้งเป็นแอป</button>
@@ -56,28 +58,70 @@
     </form>
   </main>
 
+  <main id="online" class="screen" hidden>
+    <form id="online-form" class="panel">
+      <h2>🌐 เล่นออนไลน์</h2>
+      <label class="field">ชื่อของคุณ <input type="text" id="on-name" maxlength="14" placeholder="ชื่อเล่น" autocomplete="nickname"></label>
+      <button type="button" id="btn-create" class="btn primary">➕ สร้างห้องใหม่</button>
+      <p class="or">หรือเข้าห้องของเพื่อน</p>
+      <label class="field">รหัสห้อง <input type="text" id="on-code" maxlength="5" placeholder="เช่น K7M2P" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <button type="submit" class="btn primary">🚪 เข้าห้อง</button>
+      <p id="online-error" class="error" role="alert"></p>
+      <button type="button" class="btn" data-home>กลับ</button>
+    </form>
+  </main>
+
+  <main id="lobby" class="screen" hidden>
+    <div class="panel">
+      <h2>ห้องรอผู้เล่น</h2>
+      <p class="center-text">รหัสห้อง</p>
+      <div id="lobby-code" class="code">-----</div>
+      <div class="row center">
+        <button type="button" id="btn-copy" class="btn small">📋 คัดลอกลิงก์เชิญ</button>
+      </div>
+      <ul id="lobby-list" class="lobby-list"></ul>
+      <div id="lobby-opts">
+        <button type="button" id="btn-lobby-bot" class="btn small">+ เพิ่มบอท</button>
+        <label class="field">จบเกมเมื่อ
+          <select name="limit">
+            <option value="m30">ครบ 30 นาที</option><option value="m45" selected>ครบ 45 นาที</option><option value="m60">ครบ 60 นาที</option>
+            <option value="r20">ครบ 20 รอบ</option><option value="0">เหลือคนเดียว</option>
+          </select>
+        </label>
+        <label class="field">เงินเริ่มต้น
+          <select name="cash"><option value="8000">฿8,000</option><option value="12000" selected>฿12,000</option><option value="20000">฿20,000</option></select>
+        </label>
+        <label class="check"><input type="checkbox" name="jackpot" checked> ภาษีเข้ากองกลาง</label>
+      </div>
+      <p id="lobby-wait" class="center-text" hidden>รอโฮสต์กดเริ่มเกม…</p>
+      <p id="lobby-error" class="error" role="alert"></p>
+      <div class="row">
+        <button type="button" id="btn-leave" class="btn">ออกจากห้อง</button>
+        <button type="button" id="btn-start" class="btn primary grow">เริ่มเกม</button>
+      </div>
+    </div>
+  </main>
+
   <main id="game" class="screen" hidden>
     <header class="topbar">
       <button id="btn-menu" class="icon-btn" aria-label="เมนู">☰</button>
       <span id="status"></span>
+      <button id="btn-view" class="icon-btn" aria-label="รีเซ็ตมุมกล้อง" title="รีเซ็ตมุมกล้อง">🎥</button>
       <button id="btn-sound" class="icon-btn" aria-label="เสียง">🔊</button>
       <button id="btn-full" class="icon-btn" aria-label="เต็มจอ">⛶</button>
     </header>
     <div class="layout">
-      <div class="board-wrap">
-        <div id="board">
-          <section id="center" aria-live="polite">
-            <div class="decks" aria-hidden="true"><span class="deck luck">❓<small>เสี่ยงโชค</small></span><span id="pot"></span><span class="deck fate">💌<small>ดวงชะตา</small></span></div>
-            <div id="turn-name"></div>
-            <div id="dice"><span class="die"></span><span class="die"></span></div>
-            <p id="where"></p>
-            <p id="message"></p>
-            <div id="actions"></div>
-          </section>
-          <div id="tokens"></div>
-          <div id="floats" aria-live="polite"></div>
+      <section id="stage">
+        <canvas id="gl" aria-label="กระดานเกม 3 มิติ แตะช่องเพื่อดูโฉนด ลากเพื่อหมุนมุมมอง"></canvas>
+        <div id="hud" aria-live="polite">
+          <div id="turn-name"></div>
+          <p id="message"></p>
+          <div id="pot"></div>
         </div>
-      </div>
+        <div id="floats" aria-live="polite"></div>
+        <div id="actions"></div>
+        <p id="gl-error" hidden>เครื่องนี้แสดงภาพ 3 มิติ (WebGL) ไม่ได้ ลองเปิดด้วย Chrome หรือ Safari รุ่นใหม่</p>
+      </section>
       <aside>
         <button type="button" id="btn-lands" class="btn">📜 โฉนดของฉัน / สร้างตึก</button>
         <ol id="players"></ol>
@@ -88,9 +132,11 @@
 
   <dialog id="dialog"><div id="dialog-body"></div></dialog>
 
+  <script src="vendor/peerjs.min.js"></script>
   <script src="js/art.js"></script>
   <script src="js/data.js"></script>
   <script src="js/game.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/net.js"></script>
+  <script type="module" src="js/ui.js"></script>
 </body>
 </html>
