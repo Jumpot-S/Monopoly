@@ -1,5 +1,5 @@
 // เปลี่ยนเลขเวอร์ชันทุกครั้งที่แก้ไฟล์เกม
-const CACHE = 'ny-monopoly-v5';
+const CACHE = 'ny-monopoly-v6';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'js/art.js', 'js/data.js', 'js/game.js', 'js/net.js', 'js/board3d.js', 'js/ui.js',
   'vendor/three.module.min.js', 'vendor/peerjs.min.js',

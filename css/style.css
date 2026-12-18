@@ -114,19 +114,6 @@ aside { flex: none; }
 }
 
 /* แถบวิ่งเลือกเลข */
-.gauge { background: #1c0f07e6; padding: 10px 14px; border-radius: 16px; width: min(440px, 96%); display: grid; gap: 8px; text-align: center; }
-.gauge p { font-size: 14px; }
-.track { position: relative; display: flex; height: 52px; border-radius: 12px; overflow: hidden; border: 3px solid var(--gold); background: #fdf6e3; color: var(--ink); }
-.track .strip { display: flex; height: 100%; will-change: transform; }
-.track span { flex: none; display: grid; place-items: center; font-size: 22px; font-weight: 600; border-right: 1px solid #0002; }
-.track span.on { background: #ffe38a; }
-.track span.hit { background: #7be0a0; }
-.needle { position: absolute; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; z-index: 2; background: var(--red); box-shadow: 0 0 6px var(--red); }
-.orb { width: 84px; height: 84px; border-radius: 50%; border: 4px solid var(--gold); background: radial-gradient(circle at 35% 30%, #ffe38a, #e0a82e); color: var(--ink); font: inherit; font-size: 26px; font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 5px 0 #7a5410; margin: 0 14px; }
-.orb.odd { background: radial-gradient(circle at 35% 30%, #ffb3a0, #e0533a); }
-.orb.held { transform: translateY(4px); box-shadow: 0 1px 0 #7a5410; filter: brightness(1.1); }
-.gauge .btn.stop { min-width: 150px; font-size: 20px; min-height: 52px; }
-#actions:has(.gauge) { background: none !important; }
 
 /* ออนไลน์ */
 #online, #lobby { display: flex; flex-direction: column; align-items: center; justify-content: center; }

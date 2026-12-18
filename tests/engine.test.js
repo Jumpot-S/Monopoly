@@ -50,10 +50,9 @@ G.endTurn(s);
 assert.strictEqual(s.phase, 'over');
 assert.strictEqual(s.winner, 1);
 
-// เลือกเลขเต๋า: ผลรวมต้องตรงเสมอ
-for (let n = 2; n <= 12; n++) for (let k = 0; k < 50; k++) { const d = G.pairFor(n); assert.ok(d[0] + d[1] === n && d.every((x) => x >= 1 && x <= 6)); }
+// ทอยเต๋าแล้วเดินตามแต้ม
 s = G.newGame(two);
-G.roll(s, G.pairFor(7));
+G.roll(s, [3, 4]);
 assert.strictEqual(s.players[0].pos, 7);
 
 // การ์ดพิเศษ

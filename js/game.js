@@ -234,12 +234,6 @@
 
   const cardData = (c) => (c.kind === 'luck' ? LUCKS : FATES)[c.index];
 
-  // เลือกคู่เต๋าที่รวมกันได้ n
-  function pairFor(n) {
-    const a = Math.max(1, n - 6) + rand(Math.min(6, n - 1) - Math.max(1, n - 6) + 1);
-    return [a, n - a];
-  }
-
   function roll(s, dice) {
     const events = [];
     if (s.phase !== 'roll') return events;
@@ -433,7 +427,7 @@
 
   const api = {
     GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
-    newGame, roll, pairFor, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
+    newGame, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
     resolveCard, targetsFor, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
     ranking, propsOf, hasSet, total, baht,
   };

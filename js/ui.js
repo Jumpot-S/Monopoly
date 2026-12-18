@@ -250,7 +250,6 @@ import { createBoard } from './board3d.js';
 
   function renderActions() {
     const box = $('#actions');
-    gaugeStop();
     box.innerHTML = '';
     $('#btn-lands').disabled = busy;
     if (busy) return;
@@ -270,9 +269,6 @@ import { createBoard } from './board3d.js';
     const here = p.pos;
     if (S.phase === 'roll') {
       add(p.jail ? '🎲 ทอยเต๋า (ลุ้นแต้มคู่)' : '🎲 สุ่มทอย', () => dispatch('roll'), true);
-      if (!p.jail) {
-        add('🎯 เลือกคู่/คี่', showGauge);
-      }
       if (p.jail) {
         add(`ประกันตัว ${baht(G.BAIL)}`, () => dispatch('jail', 'pay'), false, p.cash < G.BAIL);
         if (p.passes) add('🎫 ใช้บัตร', () => dispatch('jail', 'pass'));
@@ -296,76 +292,6 @@ import { createBoard } from './board3d.js';
     }
   }
 
-  /* ---------- แถบวิ่งเลือกเลขเต๋า ---------- */
-  let gaugeRaf = 0;
-  let gaugeKey = null;
-  let gaugeTimer = 0;
-  function gaugeStop() {
-    cancelAnimationFrame(gaugeRaf);
-    clearTimeout(gaugeTimer);
-    gaugeRaf = 0;
-    if (gaugeKey) { removeEventListener('keydown', gaugeKey); gaugeKey = null; }
-  }
-  function showGauge() {
-    gaugeStop();
-    const W = 56;
-    const box = $('#actions');
-    box.innerHTML = `<div class="gauge"><p id="g-hint">กดปุ่มค้างไว้ให้แถบวิ่ง แล้วปล่อยให้ตรงเส้นกลาง</p>
-      <div class="track"><div class="strip"></div><i class="needle"></i></div>
-      <div class="row center"><button type="button" class="orb even">คู่</button><button type="button" class="orb odd">คี่</button></div>
-      <div class="row center"><button type="button" class="btn cancel">ยกเลิก</button></div></div>`;
-    const track = box.querySelector('.track');
-    const strip = box.querySelector('.strip');
-    const hint = box.querySelector('#g-hint');
-    let running = null;
-    let done = false;
-    const begin = (parity) => {
-      if (running || done) return;
-      const nums = parity === 'even' ? [2, 4, 6, 8, 10, 12] : [3, 5, 7, 9, 11];
-      strip.innerHTML = Array.from({ length: nums.length * 6 }, (_, k) => `<span style="width:${W}px">${nums[k % nums.length]}</span>`).join('');
-      const cells = [...strip.children];
-      const loop0 = nums.length * W;
-      const t0 = performance.now();
-      const start = Math.random() * loop0;
-      const speed = 520 + Math.random() * 160; // px/s
-      const st = { parity, nums, cells, idx: 0 };
-      running = st;
-      hint.textContent = 'ปล่อยเมื่อเลขตรงเส้นกลาง!';
-      const loop = () => {
-        const off = (start + (performance.now() - t0) / 1000 * speed) % loop0;
-        strip.style.transform = `translateX(${-off}px)`;
-        const k = Math.floor((off + track.clientWidth / 2) / W);
-        st.idx = k;
-        cells.forEach((c, j) => c.classList.toggle('on', j === k));
-        gaugeRaf = requestAnimationFrame(loop);
-      };
-      loop();
-      clearTimeout(gaugeTimer);
-      gaugeTimer = setTimeout(release, 8000);
-    };
-    const release = () => {
-      if (!running || done) return;
-      done = true;
-      const st = running;
-      const n = st.nums[st.idx % st.nums.length];
-      gaugeStop();
-      st.cells[st.idx].classList.remove('on');
-      st.cells[st.idx].classList.add('hit');
-      hint.textContent = `ได้ ${n}!`;
-      sfx.good();
-      setTimeout(() => dispatch('roll', n), 600);
-    };
-    for (const [cls, parity] of [['even', 'even'], ['odd', 'odd']]) {
-      const b = box.querySelector('.orb.' + cls);
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {} b.classList.add('held'); begin(parity); });
-      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { b.classList.remove('held'); release(); });
-      b.addEventListener('contextmenu', (e) => e.preventDefault());
-      b.addEventListener('keydown', (e) => { if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); begin(parity); } });
-      b.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); release(); } });
-    }
-    box.querySelector('.cancel').onclick = () => { if (!done) renderActions(); };
-  }
-
   function save() {
     if (Net.role !== 'off') return;
     store.set('save', S && S.phase !== 'over' ? { state: S, at: Date.now() } : null);
@@ -373,7 +299,7 @@ import { createBoard } from './board3d.js';
 
   /* ---------- คำสั่ง: ออฟไลน์/โฮสต์รันเอง ผู้เล่นออนไลน์ส่งไปให้โฮสต์ ---------- */
   const CMD = {
-    roll: (s, n) => G.roll(s, n && !G.cur(s).jail ? G.pairFor(n) : undefined),
+    roll: (s) => G.roll(s),
     buy: (s) => G.buy(s),
     skip: (s) => G.skip(s),
     build: (s, i) => G.build(s, i),
@@ -731,7 +657,6 @@ import { createBoard } from './board3d.js';
   function hostCmd(idx, msg) {
     if (!S || S.phase === 'over' || idx !== S.turn || !(msg.cmd in CMD)) return;
     const a = msg.arg;
-    if (msg.cmd === 'roll' && a !== undefined && !(Number.isInteger(a) && a >= 2 && a <= 12)) return;
     if ((msg.cmd === 'build' || msg.cmd === 'sell') && !(Number.isInteger(a) && a >= 0 && a < TILES.length)) return;
     if (msg.cmd === 'card' && a !== undefined && !(Number.isInteger(a) && a >= 0 && a < S.players.length)) return;
     if (msg.cmd === 'jail' && a !== 'pay' && a !== 'pass') return;
