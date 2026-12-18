@@ -730,7 +730,7 @@ import { createBoard } from './board3d.js';
   $('#btn-copy').onclick = async () => {
     const url = inviteLink();
     try {
-      if (navigator.share) await navigator.share({ title: 'เกมเศรษฐี', text: `มาเล่นเกมเศรษฐีด้วยกัน รหัสห้อง ${Net.code}`, url });
+      if (navigator.share) await navigator.share({ title: 'เกมส์เศรษฐี', text: `มาเล่นเกมส์เศรษฐีด้วยกัน รหัสห้อง ${Net.code}`, url });
       else { await navigator.clipboard.writeText(url); $('#btn-copy').textContent = '✅ คัดลอกแล้ว'; setTimeout(() => { $('#btn-copy').textContent = '📋 คัดลอกลิงก์เชิญ'; }, 1800); }
     } catch { $('#lobby-error').textContent = `ลิงก์เชิญ: ${url}`; }
   };

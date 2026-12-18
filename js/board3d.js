@@ -280,8 +280,8 @@ export function createBoard(canvas, tiles, groups) {
     x.lineWidth = 10;
     x.font = font(140);
     x.globalAlpha = 0.6;
-    x.strokeText('เกมเศรษฐี', 0, 40);
-    x.fillText('เกมเศรษฐี', 0, 40);
+    x.strokeText('เกมส์เศรษฐี', 0, 40);
+    x.fillText('เกมส์เศรษฐี', 0, 40);
     x.restore();
     felt.material[2].map.needsUpdate = true;
   };
