@@ -6,7 +6,7 @@ const C = 2.4; // ขนาดช่องมุม
 const W = 1.8; // ความกว้างช่องปกติ
 const TOP = 0.25; // ความสูงช่อง
 const PX = 150; // พิกเซลต่อหน่วยของพื้นผิวช่อง
-const PAPER = '#fdf6e3';
+const PAPER = '#f6e9c6';
 const INK = '#3b2417';
 
 export function tileLayout(i) {
@@ -130,7 +130,7 @@ function pipTexture(n) {
 function woodTexture() {
   const c = canvasOf(512, 512);
   const x = c.getContext('2d');
-  x.fillStyle = '#8a5230';
+  x.fillStyle = '#a45a2c';
   x.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 180; i++) {
     x.fillStyle = `rgba(${i % 2 ? '60,25,8' : '175,115,70'},${0.04 + Math.random() * 0.09})`;
@@ -294,12 +294,12 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(sun);
 
   // โต๊ะไม้ และฐานกระดาน
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.5, color: '#b99573', envMapIntensity: 0.35 }));
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshBasicMaterial({ map: woodTexture() }));
   table.rotation.x = -Math.PI / 2;
   table.position.y = -0.62;
   table.receiveShadow = true;
   scene.add(table);
-  const gold = new THREE.MeshPhysicalMaterial({ color: '#e3a417', metalness: 1, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.15, envMapIntensity: 1.8 });
+  const gold = new THREE.MeshPhysicalMaterial({ color: '#d9960f', metalness: 0.85, roughness: 0.3, clearcoat: 0.5, clearcoatRoughness: 0.15, envMapIntensity: 0.9 });
   const rim = new THREE.Mesh(new THREE.BoxGeometry(H * 2 + 1.8, 0.6, H * 2 + 1.8), gold);
   rim.position.y = -0.32;
   rim.castShadow = rim.receiveShadow = true;
@@ -325,7 +325,7 @@ export function createBoard(canvas, tiles, groups) {
   const feltCanvas = canvasOf(1024, 1024);
   const felt = new THREE.Mesh(new THREE.BoxGeometry(H * 2 - C * 2, 0.2, H * 2 - C * 2), [
     ...Array(2).fill(0).map(() => new THREE.MeshStandardMaterial({ color: '#17452f' })),
-    new THREE.MeshStandardMaterial({ map: srgb(new THREE.CanvasTexture(feltCanvas)), roughness: 0.95, envMapIntensity: 0.1 }),
+    new THREE.MeshBasicMaterial({ map: srgb(new THREE.CanvasTexture(feltCanvas)) }),
     ...Array(3).fill(0).map(() => new THREE.MeshStandardMaterial({ color: '#17452f' })),
   ]);
   felt.position.y = 0.12;
@@ -334,8 +334,8 @@ export function createBoard(canvas, tiles, groups) {
   const drawFelt = () => {
     const x = feltCanvas.getContext('2d');
     const g = x.createRadialGradient(512, 512, 40, 512, 512, 720);
-    g.addColorStop(0, '#1d8040');
-    g.addColorStop(1, '#0d4a25');
+    g.addColorStop(0, '#12a047');
+    g.addColorStop(1, '#0a6a2b');
     x.fillStyle = g;
     x.fillRect(0, 0, 1024, 1024);
     x.save();
@@ -347,7 +347,7 @@ export function createBoard(canvas, tiles, groups) {
     x.strokeStyle = '#3b2417';
     x.lineWidth = 10;
     x.font = font(140);
-    x.globalAlpha = 0.6;
+    x.globalAlpha = 0.9;
     x.strokeText('เกมส์เศรษฐี', 0, 40);
     x.fillText('เกมส์เศรษฐี', 0, 40);
     x.restore();
@@ -389,7 +389,7 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(tileGroup);
   const tileState = tiles.map(() => ({ key: null, building: null, level: -1, owner: null }));
   const tileMesh = [];
-  const tileMat = new THREE.MeshStandardMaterial({ color: '#e9d9b0', roughness: 0.8, envMapIntensity: 0.2 });
+  const tileMat = new THREE.MeshStandardMaterial({ color: '#d9c597', roughness: 0.8, envMapIntensity: 0.2 });
   const slabCache = new Map();
   const slabGeo = (w, d) => { const k = w + 'x' + d; if (!slabCache.has(k)) slabCache.set(k, roundedSlab(w, d, TOP + 0.02, 0.12, 0.035)); return slabCache.get(k); };
   const pickables = [];
@@ -402,7 +402,7 @@ export function createBoard(canvas, tiles, groups) {
     const base = new THREE.Mesh(slabGeo(lay.w - 0.07, lay.d - 0.07), tileMat);
     base.position.set(lay.x, -0.02, lay.z);
     base.receiveShadow = true;
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshStandardMaterial({ map: tex, color: '#cfcfcf', roughness: 0.9, envMapIntensity: 0.1 }));
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshBasicMaterial({ map: tex }));
     top.rotation.x = -Math.PI / 2;
     top.position.set(lay.x, TOP + 0.003, lay.z);
     top.receiveShadow = true;
