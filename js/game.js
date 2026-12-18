@@ -321,14 +321,6 @@
       if (double) {
         p.jail = 0;
         log(s, `${p.name} ทอยได้แต้มคู่ ออกจากคุก`);
-      } else if (p.jail >= 3) {
-        p.jail = 0;
-        log(s, `${p.name} ครบ 3 ตา จ่ายค่าประกันตัว`);
-        events.push({ type: 'money', player: p.id, amount: -BAIL });
-        // เงินไม่พอจ่าย: ขายของให้อัตโนมัติ
-        autoRaise(s, p, BAIL);
-        if (p.cash < BAIL) { bankrupt(s, p, null); s.phase = 'end'; return events; }
-        transfer(s, p, [{ id: null, amount: BAIL }]);
       } else {
         p.jail++;
         s.phase = 'end';

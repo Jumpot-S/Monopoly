@@ -107,6 +107,14 @@ g = G.newGame([{ name: 'ก' }, { name: 'ข' }]); g.owned[3] = { owner: 0, leve
 let got = 0; for (let k = 0; k < 200; k++) { g.event = null; G.rollEvent(g); if (g.event) got++; }
 assert.ok(got > 50 && got < 170, 'สุ่มเหตุการณ์ ~55%');
 g.event = { kind: 'boom', until: 3, icon: 'x', title: 't' }; g.round = 4; G.rollEvent(g); assert.ok(!g.event || g.event.until > 3, 'หมดอายุ');
+// ติดคุก: ไม่ได้แต้มคู่ต้องอยู่ต่อ ไม่ว่ากี่ตา
+g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
+g.players[0].jail = 1; g.players[0].pos = 10;
+for (let k = 0; k < 6; k++) {
+  g.phase = 'roll'; g.turn = 0; G.roll(g, [1, 2]);
+  assert.ok(g.players[0].jail > 0 && g.players[0].pos === 10, 'ไม่ได้คู่ต้องอยู่ในคุก');
+}
+g.phase = 'roll'; G.roll(g, [4, 4]); assert.strictEqual(g.players[0].jail, 0, 'ได้คู่ออกจากคุก');
 const up = LUCKS.find((c) => c.upgrade);
 g = cardGame(up); g.owned[1] = { owner: 0, level: 1 }; g.owned[3] = { owner: 0, level: 0 }; G.resolveCard(g);
 assert.strictEqual(g.owned[1].level, 2, 'อัพเกรดตึก 1 ระดับ'); assert.strictEqual(g.owned[3].level, 0);
