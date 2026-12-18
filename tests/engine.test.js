@@ -118,6 +118,17 @@ for (let k = 0; k < 3; k++) {
 g.phase = 'roll'; g.turn = 0; G.roll(g, [1, 2]); assert.strictEqual(g.players[0].pos, 13, 'ตาที่ 4 เดินได้');
 g.players[0].jail = 2; g.players[0].pos = 10; g.phase = 'roll'; g.turn = 0; G.roll(g, [4, 4]);
 assert.strictEqual(g.players[0].jail, 0, 'ได้คู่ออกทันที'); assert.strictEqual(g.players[0].pos, 18);
+// ทอยหาคนเริ่มก่อน
+{ const seen = new Set();
+  for (let k = 0; k < 300; k++) {
+    const t = G.rollOpening(G.newGame([{ name: 'ก' }, { name: 'ข' }, { name: 'ค' }]));
+    const last = t.opening.rounds[t.opening.rounds.length - 1];
+    const top = Math.max(...last.map((x) => x.total));
+    assert.strictEqual(last.filter((x) => x.total === top).length, 1, 'ผู้ชนะต้องมีคนเดียว');
+    assert.strictEqual(t.turn, t.opening.winner); assert.strictEqual(last.find((x) => x.id === t.turn).total, top);
+    seen.add(t.turn);
+  }
+  assert.strictEqual(seen.size, 3, 'ทุกคนมีโอกาสได้เริ่ม'); }
 const up = LUCKS.find((c) => c.upgrade);
 g = cardGame(up); g.owned[1] = { owner: 0, level: 1 }; g.owned[3] = { owner: 0, level: 0 }; G.resolveCard(g);
 assert.strictEqual(g.owned[1].level, 2, 'อัพเกรดตึก 1 ระดับ'); assert.strictEqual(g.owned[3].level, 0);

@@ -566,6 +566,16 @@ import { createBoard } from './board3d.js';
   };
   document.addEventListener('visibilitychange', keepAwake);
 
+  // หน้าต่างผลทอยเต๋าหาคนเริ่มก่อน (แสดงเฉพาะตอนเริ่มเกมใหม่)
+  function showOpening() {
+    const o = S.opening;
+    if (!o || S.round !== 1 || S.log.length > 1 || S.phase !== 'roll') return false;
+    const rows = o.rounds.map((r, k) => `<p class="small">${o.rounds.length > 1 ? `รอบที่ ${k + 1}` : ''}</p><ul class="open">${r.map((x) =>
+      `<li class="${k === o.rounds.length - 1 && x.id === o.winner ? 'win' : ''}">${chip(S.players[x.id])} ${esc(S.players[x.id].name)}<b>🎲 ${x.dice[0]} + ${x.dice[1]} = ${x.total}</b></li>`).join('')}</ul>`).join('');
+    modal(`<h2>🎲 ทอยหาคนเริ่มก่อน</h2>${rows}<p><b>${esc(S.players[o.winner].name)}</b> ได้เดินก่อน!</p>`, [['เริ่มเกม!', () => prompt(), true]], true, 'opening');
+    return true;
+  }
+
   function enterGame(state) {
     session++;
     busy = false;
@@ -586,7 +596,7 @@ import { createBoard } from './board3d.js';
     render();
     save();
     keepAwake();
-    prompt();
+    if (!showOpening()) prompt();
   }
 
   /* ---------- ตั้งค่าผู้เล่น (เครื่องเดียว) ---------- */
@@ -632,7 +642,7 @@ import { createBoard } from './board3d.js';
     readRoster();
     store.set('roster', roster);
     Net.close();
-    enterGame(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), readOpts(e.target)));
+    enterGame(G.rollOpening(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), readOpts(e.target))));
   };
 
   /* ---------- ออนไลน์ ---------- */
@@ -792,7 +802,7 @@ import { createBoard } from './board3d.js';
   $('#btn-start').onclick = () => {
     if (Net.role !== 'host' || lobby.players.length < 2) return;
     const opt = readOpts($('#lobby-opts'));
-    const state = G.newGame(lobby.players.map((p, i) => ({ name: p.name, bot: p.bot, color: COLORS[i] })), opt);
+    const state = G.rollOpening(G.newGame(lobby.players.map((p, i) => ({ name: p.name, bot: p.bot, color: COLORS[i] })), opt));
     seats = lobby.players.map((p) => p.conn || null);
     Net.conns = new Map(seats.map((c, i) => [i, c]).filter(([, c]) => c));
     seats.forEach((c, i) => { if (c) Net.sendTo(c, { t: 'start', state, you: i }); });

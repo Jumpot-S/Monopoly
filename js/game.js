@@ -40,6 +40,23 @@
     };
   }
 
+  // ทอยเต๋าหาคนเริ่มก่อน: ทอย 2 ลูก แต้มสูงสุดชนะ ถ้าเสมอให้คนที่เสมอทอยใหม่
+  function rollOpening(s) {
+    let ids = s.players.map((p) => p.id);
+    const rounds = [];
+    while (ids.length > 1 && rounds.length < 20) {
+      const r = ids.map((id) => { const dice = [1 + rand(6), 1 + rand(6)]; return { id, dice, total: dice[0] + dice[1] }; });
+      rounds.push(r);
+      const top = Math.max(...r.map((x) => x.total));
+      ids = r.filter((x) => x.total === top).map((x) => x.id);
+    }
+    const winner = ids[0];
+    s.turn = winner;
+    s.opening = { rounds, winner };
+    log(s, `🎲 ทอยหาคนเริ่มก่อน: ${s.players[winner].name} ได้เดินก่อน`);
+    return s;
+  }
+
   const cur = (s) => s.players[s.turn];
   const active = (s) => s.players.filter((p) => !p.out);
   const log = (s, msg) => { s.log.unshift(msg); if (s.log.length > 80) s.log.pop(); };
@@ -495,7 +512,7 @@
 
   const api = {
     GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
-    newGame, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
+    newGame, rollOpening, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
     resolveCard, targetsFor, takeover, canTakeover, takeoverCost, goBonus, rollEvent, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
     ranking, propsOf, hasSet, total, baht,
   };

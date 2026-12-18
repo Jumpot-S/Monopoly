@@ -118,6 +118,10 @@ aside { flex: none; }
 
 /* แถบวิ่งเลือกเลข */
 
+ul.open { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; }
+ul.open li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 12px; background: #fff7dc; border: 2px solid #f0c75a; }
+ul.open li.win { background: #ffd75e; border-color: #c88a10; font-weight: 700; }
+.small { margin: 2px 0; font-size: 13px; opacity: 0.7; }
 /* เหตุการณ์เมือง + อีโมจิ */
 #event { margin-top: 6px; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; background: linear-gradient(#ffd75e, #f0a920); color: #3b2417; box-shadow: 0 2px 0 #8a5d12; text-align: center; }
 #event[hidden], #emo-list[hidden] { display: none; }
