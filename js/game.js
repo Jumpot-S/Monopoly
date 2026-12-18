@@ -311,7 +311,11 @@
   }
   const skip = (s) => { if (s.phase === 'buy') s.phase = 'end'; };
 
-  function resolveCard(s) {
+  // เป้าหมายที่เลือกได้สำหรับการ์ดโจมตี: 'raid' = ทุกคนที่ยังอยู่, 'blackout' = คนที่มีโฉนด
+  function targetsFor(s, kind) {
+    return s.players.filter((o) => o.id !== s.turn && !o.out && (kind !== 'blackout' || propsOf(s, o.id).length));
+  }
+  function resolveCard(s, target) {
     const events = [];
     if (s.phase !== 'card') return events;
     const p = cur(s);
@@ -361,7 +365,7 @@
       } else log(s, `${p.name} ไม่มีที่ดินให้อัพเกรด`);
     }
     if (c.raid) {
-      const victim = [...others].sort((a, b) => b.cash - a.cash)[0];
+      const victim = others.find((o) => o.id === target) || [...others].sort((a, b) => b.cash - a.cash)[0];
       if (victim && !guard(victim, 'การปล้น')) {
         const amount = Math.min(victim.cash, c.raid);
         victim.cash -= amount;
@@ -373,7 +377,7 @@
     }
     if (c.blackout) {
       const count = (o) => propsOf(s, o.id).length;
-      const victim = others.filter(count).sort((a, b) => count(b) - count(a) || b.cash - a.cash)[0];
+      const victim = others.find((o) => o.id === target && count(o)) || others.filter(count).sort((a, b) => count(b) - count(a) || b.cash - a.cash)[0];
       if (victim && !guard(victim, 'การตัดไฟ')) {
         victim.dark = c.blackout;
         log(s, `💡 ตัดไฟ! ที่ดินของ ${victim.name} เก็บค่าเช่าไม่ได้ ${c.blackout} ตา`);
@@ -430,7 +434,7 @@
   const api = {
     GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
     newGame, roll, pairFor, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
-    resolveCard, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
+    resolveCard, targetsFor, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
     ranking, propsOf, hasSet, total, baht,
   };
   if (typeof module !== 'undefined') module.exports = api;

@@ -381,7 +381,7 @@ import { createBoard } from './board3d.js';
     jail: (s, how) => G.leaveJail(s, how),
     settle: (s) => G.settle(s),
     auto: (s) => G.autoSettle(s),
-    card: (s) => G.resolveCard(s),
+    card: (s, t) => G.resolveCard(s, t),
     end: (s) => G.endTurn(s),
   };
   let pending = false;
@@ -511,6 +511,13 @@ import { createBoard } from './board3d.js';
       }
     } else if (!canControl()) {
       modal(`${html}<p>⏳ รอ ${esc(p.name)} กดตกลง…</p>`, [], true, 'card');
+    } else if (c.raid || c.blackout) {
+      const kind = c.raid ? 'raid' : 'blackout';
+      const list = G.targetsFor(S, kind);
+      const pick = list.length
+        ? list.map((q) => [`${c.raid ? '🏴‍☠️ ปล้น' : '💡 ตัดไฟ'} ${q.name} (${c.raid ? baht(q.cash) : `โฉนด ${G.propsOf(S, q.id).length}`}${q.shield ? ' 🛡️' : ''})`, () => dispatch('card', q.id), true])
+        : [['ตกลง (ไม่มีเป้าหมาย)', () => dispatch('card'), true]];
+      modal(`${html}<p>เลือกเป้าหมาย</p>`, pick, true, 'card');
     } else {
       modal(html, [['ตกลง', () => dispatch('card'), true]], true, 'card');
     }
@@ -528,7 +535,15 @@ import { createBoard } from './board3d.js';
 
   function scheduleBot() {
     clearTimeout(botTimer);
-    if (!S || busy || dialog.open || S.phase === 'over' || Net.role === 'guest' || !G.cur(S).bot) return;
+    if (!S || busy || dialog.open || S.phase === 'over' || Net.role === 'guest') return;
+    if (!G.cur(S).bot) {
+      // คนเล่น: ทำเสร็จแล้วจบตาให้เอง (ยกเว้นยังมีตึกให้เลือกสร้างที่ช่องนี้)
+      const q = G.cur(S);
+      if (S.phase === 'end' && !(S.canBuild === q.pos && G.canBuild(S, q.pos))) {
+        botTimer = setTimeout(() => { if (S && !busy && !dialog.open && S.phase === 'end' && !G.cur(S).bot) run('end'); }, 800);
+      }
+      return;
+    }
     botTimer = setTimeout(() => {
       const p = G.cur(S);
       // สร้างตึกเมื่อยังเหลือเงินสำรอง
@@ -718,6 +733,7 @@ import { createBoard } from './board3d.js';
     const a = msg.arg;
     if (msg.cmd === 'roll' && a !== undefined && !(Number.isInteger(a) && a >= 2 && a <= 12)) return;
     if ((msg.cmd === 'build' || msg.cmd === 'sell') && !(Number.isInteger(a) && a >= 0 && a < TILES.length)) return;
+    if (msg.cmd === 'card' && a !== undefined && !(Number.isInteger(a) && a >= 0 && a < S.players.length)) return;
     if (msg.cmd === 'jail' && a !== 'pay' && a !== 'pass') return;
     const tryRun = (n = 0) => {
       if (!busy) run(msg.cmd, a);
