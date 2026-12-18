@@ -28,7 +28,7 @@
       opt,
       players: players.map((p, id) => ({
         id, name: p.name, color: p.color, bot: !!p.bot,
-        cash: opt.startCash, pos: 0, jail: 0, passes: 0, out: false,
+        cash: opt.startCash, pos: 0, jail: 0, passes: 0, shield: 0, dark: 0, out: false,
       })),
       owned: {}, // ช่อง -> { owner, level }
       turn: 0, round: 1, pot: 0,
@@ -205,10 +205,14 @@
       } else {
         const amount = rentOf(s, i);
         const owner = s.players[own.owner];
-        log(s, `${p.name} จ่ายค่าผ่านทาง ${baht(amount)} ให้ ${owner.name}`);
-        events.push({ type: 'money', player: p.id, amount: -amount });
-        events.push({ type: 'money', player: owner.id, amount });
-        charge(s, [{ id: owner.id, amount }]);
+        if (owner.dark > 0) {
+          log(s, `💡 ${owner.name} ไฟดับ ${p.name} ไม่ต้องจ่ายค่าผ่านทาง`);
+        } else {
+          log(s, `${p.name} จ่ายค่าผ่านทาง ${baht(amount)} ให้ ${owner.name}`);
+          events.push({ type: 'money', player: p.id, amount: -amount });
+          events.push({ type: 'money', player: owner.id, amount });
+          charge(s, [{ id: owner.id, amount }]);
+        }
       }
     } else if (t.type === 'tax') {
       log(s, `${p.name} จ่าย${t.name} ${baht(t.amount)}`);
@@ -229,6 +233,12 @@
   }
 
   const cardData = (c) => (c.kind === 'luck' ? LUCKS : FATES)[c.index];
+
+  // เลือกคู่เต๋าที่รวมกันได้ n
+  function pairFor(n) {
+    const a = Math.max(1, n - 6) + rand(Math.min(6, n - 1) - Math.max(1, n - 6) + 1);
+    return [a, n - a];
+  }
 
   function roll(s, dice) {
     const events = [];
@@ -334,6 +344,46 @@
       if (levels) pay([{ id: null, amount: levels * c.repair }]);
     }
     if (c.pass) p.passes++;
+    const guard = (who, what) => {
+      if ((who.shield || 0) <= 0) return false;
+      who.shield--;
+      log(s, `🛡️ ${who.name} ใช้บัตรป้องกัน กัน${what}ได้`);
+      return true;
+    };
+    if (c.shield) { p.shield = (p.shield || 0) + 1; log(s, `🛡️ ${p.name} ได้บัตรป้องกัน`); }
+    if (c.upgrade) {
+      const opts = propsOf(s, p.id).filter((i) => TILES[i].type === 'prop' && s.owned[i].level < MAX_LEVEL)
+        .sort((a, b) => s.owned[b].level - s.owned[a].level || TILES[b].price - TILES[a].price);
+      if (opts.length) {
+        const i = opts[0];
+        s.owned[i].level++;
+        log(s, `🏗️ ${p.name} ได้อัพเกรด${TILES[i].name}เป็น${LEVEL_NAMES[s.owned[i].level]}ฟรี`);
+      } else log(s, `${p.name} ไม่มีที่ดินให้อัพเกรด`);
+    }
+    if (c.raid) {
+      const victim = [...others].sort((a, b) => b.cash - a.cash)[0];
+      if (victim && !guard(victim, 'การปล้น')) {
+        const amount = Math.min(victim.cash, c.raid);
+        victim.cash -= amount;
+        p.cash += amount;
+        money(victim.id, -amount);
+        money(p.id, amount);
+        log(s, `🏴‍☠️ ${p.name} ปล้น ${baht(amount)} จาก ${victim.name}`);
+      }
+    }
+    if (c.blackout) {
+      const count = (o) => propsOf(s, o.id).length;
+      const victim = others.filter(count).sort((a, b) => count(b) - count(a) || b.cash - a.cash)[0];
+      if (victim && !guard(victim, 'การตัดไฟ')) {
+        victim.dark = c.blackout;
+        log(s, `💡 ตัดไฟ! ที่ดินของ ${victim.name} เก็บค่าเช่าไม่ได้ ${c.blackout} ตา`);
+      } else if (!victim) log(s, 'ไม่มีใครมีที่ดินให้ตัดไฟ');
+    }
+    if (c.robbed && !guard(p, 'โจร')) pay([{ id: null, amount: c.robbed }]);
+    if (c.blackoutSelf && propsOf(s, p.id).length && !guard(p, 'ไฟดับ')) {
+      p.dark = c.blackoutSelf;
+      log(s, `💡 ที่ดินของ ${p.name} ไฟดับ`);
+    }
     if (c.jail) goJail(s, events);
     else if (c.move !== undefined) { advance(s, c.move, events); land(s, events); }
     else if (c.steps) { advance(s, (p.pos + c.steps + TILES.length) % TILES.length, events, c.steps > 0); land(s, events); }
@@ -364,6 +414,7 @@
     }
     s.again = false;
     s.doubles = 0;
+    if (cur(s).dark > 0) cur(s).dark--;
     const from = s.turn;
     do s.turn = (s.turn + 1) % s.players.length; while (s.players[s.turn].out);
     // ครบรอบ: ทุกคนได้เล่นเท่ากันก่อนจบ
@@ -378,7 +429,7 @@
 
   const api = {
     GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
-    newGame, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
+    newGame, roll, pairFor, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
     resolveCard, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
     ranking, propsOf, hasSet, total, baht,
   };

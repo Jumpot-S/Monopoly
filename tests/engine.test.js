@@ -7,8 +7,7 @@ assert.strictEqual(TILES.length, 40);
 assert.deepStrictEqual([0, 10, 20, 30].map((i) => TILES[i].type), ['go', 'jail', 'park', 'goto']);
 assert.strictEqual(TILES.filter((t) => t.type === 'prop').length, 22);
 assert.strictEqual(TILES.filter((t) => t.type === 'station').length, 4);
-assert.strictEqual(LUCKS.length, 16);
-assert.strictEqual(FATES.length, 16);
+assert.ok(LUCKS.length >= 16 && FATES.length >= 16);
 
 const two = [{ name: 'ก' }, { name: 'ข' }];
 
@@ -50,6 +49,33 @@ assert.strictEqual(s.owned[1].owner, 1);
 G.endTurn(s);
 assert.strictEqual(s.phase, 'over');
 assert.strictEqual(s.winner, 1);
+
+// เลือกเลขเต๋า: ผลรวมต้องตรงเสมอ
+for (let n = 2; n <= 12; n++) for (let k = 0; k < 50; k++) { const d = G.pairFor(n); assert.ok(d[0] + d[1] === n && d.every((x) => x >= 1 && x <= 6)); }
+s = G.newGame(two);
+G.roll(s, G.pairFor(7));
+assert.strictEqual(s.players[0].pos, 7);
+
+// การ์ดพิเศษ
+const cardGame = (c) => { const g = G.newGame([{ name: 'ก' }, { name: 'ข' }, { name: 'ค' }]); g.card = { kind: 'luck', index: LUCKS.findIndex((x) => x === c) }; g.phase = 'card'; return g; };
+const raid = LUCKS.find((c) => c.raid), cut = LUCKS.find((c) => c.blackout), sh = LUCKS.find((c) => c.shield);
+let g = cardGame(raid); g.players[2].cash = 20000;
+G.resolveCard(g);
+assert.strictEqual(g.players[2].cash, 20000 - raid.raid); assert.strictEqual(g.players[0].cash, 12000 + raid.raid);
+g = cardGame(raid); g.players[2].cash = 20000; g.players[2].shield = 1;
+G.resolveCard(g);
+assert.strictEqual(g.players[2].cash, 20000); assert.strictEqual(g.players[2].shield, 0, 'บัตรป้องกันถูกใช้');
+g = cardGame(cut); g.owned[1] = { owner: 1, level: 0 }; g.owned[3] = { owner: 1, level: 0 }; g.owned[6] = { owner: 2, level: 0 };
+G.resolveCard(g);
+assert.ok(g.players[1].dark > 0 && !g.players[2].dark, 'ตัดไฟคนที่ดินเยอะสุด');
+g.phase = 'roll'; g.turn = 2; g.players[2].pos = 0;
+G.roll(g, [1, 2]);
+assert.strictEqual(g.players[2].cash, 12000, 'ไฟดับ ไม่ต้องจ่ายค่าเช่า');
+g = cardGame(sh); G.resolveCard(g); assert.strictEqual(g.players[0].shield, 1);
+const up = LUCKS.find((c) => c.upgrade);
+g = cardGame(up); g.owned[1] = { owner: 0, level: 1 }; g.owned[3] = { owner: 0, level: 0 }; G.resolveCard(g);
+assert.strictEqual(g.owned[1].level, 2, 'อัพเกรดตึก 1 ระดับ'); assert.strictEqual(g.owned[3].level, 0);
+g = cardGame(up); G.resolveCard(g); // ไม่มีที่ดิน ต้องไม่พัง
 
 // จำลองเกมเต็ม
 function play(players, opt) {

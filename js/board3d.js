@@ -92,8 +92,8 @@ function drawTile(ctx, t, i, lay, groups, ownerColor) {
 }
 
 const winCache = new Map();
-function windowTexture(cols, rows) {
-  const key = cols + 'x' + rows;
+function windowTexture(cols, rows, dark) {
+  const key = cols + 'x' + rows + (dark ? 'd' : '');
   if (winCache.has(key)) return winCache.get(key);
   const cell = 32;
   const c = canvasOf(cols * cell, rows * cell);
@@ -102,7 +102,7 @@ function windowTexture(cols, rows) {
   x.fillRect(0, 0, c.width, c.height);
   for (let r = 0; r < rows; r++) {
     for (let k = 0; k < cols; k++) {
-      x.fillStyle = (r * 7 + k * 3) % 5 < 2 ? '#fff0a8' : '#4a3a38';
+      x.fillStyle = !dark && (r * 7 + k * 3) % 5 < 2 ? '#fff0a8' : dark ? '#2a2422' : '#4a3a38';
       x.fillRect(k * cell + 8, r * cell + 7, cell - 16, cell - 14);
     }
   }
@@ -146,7 +146,7 @@ const easeOutBack = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 
 /* ---------- ตึก 4 ระดับ ---------- */
-function makeBuilding(level, color) {
+function makeBuilding(level, color, dark) {
   const g = new THREE.Group();
   const mat = (c, extra) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, ...extra });
   const add = (geo, m, x, y, z, cast = true) => {
@@ -158,7 +158,7 @@ function makeBuilding(level, color) {
     return mesh;
   };
   const walls = (cols, rows) => {
-    const win = mat(color, { map: windowTexture(cols, rows) });
+    const win = mat(color, { map: windowTexture(cols, rows, dark) });
     const plain = mat(color);
     return [win, win, plain, plain, win, win];
   };
@@ -365,7 +365,8 @@ export function createBoard(canvas, tiles, groups) {
     tiles.forEach((t, i) => {
       if (!t.price) return;
       const own = owned[i];
-      const key = own ? `${own.owner}-${own.level}-${players[own.owner].color}` : '';
+      const dark = !!(own && players[own.owner].dark > 0);
+      const key = own ? `${own.owner}-${own.level}-${players[own.owner].color}-${dark}` : '';
       const st = tileState[i];
       if (st.key === key) return;
       const ownerChanged = (own ? players[own.owner].color : null) !== st.owner;
@@ -374,7 +375,7 @@ export function createBoard(canvas, tiles, groups) {
       if (ownerChanged) redrawTile(i);
       if (st.building) { tileGroup.remove(st.building); st.building = null; }
       if (!own || t.type !== 'prop') return;
-      const b = makeBuilding(own.level, st.owner);
+      const b = makeBuilding(own.level, st.owner, dark);
       const lay = tileMesh[i].lay;
       b.position.set(lay.x, TOP - 0.02, lay.z);
       tileGroup.add(b);

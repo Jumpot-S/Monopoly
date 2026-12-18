@@ -240,7 +240,7 @@ import { createBoard } from './board3d.js';
     $('#pot').innerHTML = S.opt.jackpot ? `<small>กองกลาง</small>${baht(S.pot)}` : '';
     $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
       <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}${Net.role !== 'off' && q.id === Net.me ? ' (คุณ)' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
-      <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}</small></button></li>`).join('');
+      <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}${q.shield ? ` · 🛡️×${q.shield}` : ''}${q.dark > 0 ? ' · 💡ดับ' : ''}</small></button></li>`).join('');
     $('#log').innerHTML = S.log.map((l) => `<li>${esc(l)}</li>`).join('');
     $('#turn-name').innerHTML = `${chip(p)} ตาของ ${esc(p.name)}`;
     $('#message').textContent = S.log[0] || 'กดทอยเต๋าเพื่อเริ่มเกม';
@@ -250,6 +250,7 @@ import { createBoard } from './board3d.js';
 
   function renderActions() {
     const box = $('#actions');
+    gaugeStop();
     box.innerHTML = '';
     $('#btn-lands').disabled = busy;
     if (busy) return;
@@ -268,7 +269,10 @@ import { createBoard } from './board3d.js';
     if (!canControl()) { box.textContent = `⏳ รอ ${p.name}…`; return; }
     const here = p.pos;
     if (S.phase === 'roll') {
-      add('🎲 ทอยเต๋า', () => dispatch('roll'), true);
+      add(p.jail ? '🎲 ทอยเต๋า (ลุ้นแต้มคู่)' : '🎲 สุ่มทอย', () => dispatch('roll'), true);
+      if (!p.jail) {
+        add('🎯 เลือกคู่/คี่', showGauge);
+      }
       if (p.jail) {
         add(`ประกันตัว ${baht(G.BAIL)}`, () => dispatch('jail', 'pay'), false, p.cash < G.BAIL);
         if (p.passes) add('🎫 ใช้บัตร', () => dispatch('jail', 'pass'));
@@ -292,6 +296,76 @@ import { createBoard } from './board3d.js';
     }
   }
 
+  /* ---------- แถบวิ่งเลือกเลขเต๋า ---------- */
+  let gaugeRaf = 0;
+  let gaugeKey = null;
+  let gaugeTimer = 0;
+  function gaugeStop() {
+    cancelAnimationFrame(gaugeRaf);
+    clearTimeout(gaugeTimer);
+    gaugeRaf = 0;
+    if (gaugeKey) { removeEventListener('keydown', gaugeKey); gaugeKey = null; }
+  }
+  function showGauge() {
+    gaugeStop();
+    const W = 56;
+    const box = $('#actions');
+    box.innerHTML = `<div class="gauge"><p id="g-hint">กดปุ่มค้างไว้ให้แถบวิ่ง แล้วปล่อยให้ตรงเส้นกลาง</p>
+      <div class="track"><div class="strip"></div><i class="needle"></i></div>
+      <div class="row center"><button type="button" class="orb even">คู่</button><button type="button" class="orb odd">คี่</button></div>
+      <div class="row center"><button type="button" class="btn cancel">ยกเลิก</button></div></div>`;
+    const track = box.querySelector('.track');
+    const strip = box.querySelector('.strip');
+    const hint = box.querySelector('#g-hint');
+    let running = null;
+    let done = false;
+    const begin = (parity) => {
+      if (running || done) return;
+      const nums = parity === 'even' ? [2, 4, 6, 8, 10, 12] : [3, 5, 7, 9, 11];
+      strip.innerHTML = Array.from({ length: nums.length * 6 }, (_, k) => `<span style="width:${W}px">${nums[k % nums.length]}</span>`).join('');
+      const cells = [...strip.children];
+      const loop0 = nums.length * W;
+      const t0 = performance.now();
+      const start = Math.random() * loop0;
+      const speed = 520 + Math.random() * 160; // px/s
+      const st = { parity, nums, cells, idx: 0 };
+      running = st;
+      hint.textContent = 'ปล่อยเมื่อเลขตรงเส้นกลาง!';
+      const loop = () => {
+        const off = (start + (performance.now() - t0) / 1000 * speed) % loop0;
+        strip.style.transform = `translateX(${-off}px)`;
+        const k = Math.floor((off + track.clientWidth / 2) / W);
+        st.idx = k;
+        cells.forEach((c, j) => c.classList.toggle('on', j === k));
+        gaugeRaf = requestAnimationFrame(loop);
+      };
+      loop();
+      clearTimeout(gaugeTimer);
+      gaugeTimer = setTimeout(release, 8000);
+    };
+    const release = () => {
+      if (!running || done) return;
+      done = true;
+      const st = running;
+      const n = st.nums[st.idx % st.nums.length];
+      gaugeStop();
+      st.cells[st.idx].classList.remove('on');
+      st.cells[st.idx].classList.add('hit');
+      hint.textContent = `ได้ ${n}!`;
+      sfx.good();
+      setTimeout(() => dispatch('roll', n), 600);
+    };
+    for (const [cls, parity] of [['even', 'even'], ['odd', 'odd']]) {
+      const b = box.querySelector('.orb.' + cls);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {} b.classList.add('held'); begin(parity); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => { b.classList.remove('held'); release(); });
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      b.addEventListener('keydown', (e) => { if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) { e.preventDefault(); begin(parity); } });
+      b.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); release(); } });
+    }
+    box.querySelector('.cancel').onclick = () => { if (!done) renderActions(); };
+  }
+
   function save() {
     if (Net.role !== 'off') return;
     store.set('save', S && S.phase !== 'over' ? { state: S, at: Date.now() } : null);
@@ -299,7 +373,7 @@ import { createBoard } from './board3d.js';
 
   /* ---------- คำสั่ง: ออฟไลน์/โฮสต์รันเอง ผู้เล่นออนไลน์ส่งไปให้โฮสต์ ---------- */
   const CMD = {
-    roll: (s) => G.roll(s),
+    roll: (s, n) => G.roll(s, n && !G.cur(s).jail ? G.pairFor(n) : undefined),
     buy: (s) => G.buy(s),
     skip: (s) => G.skip(s),
     build: (s, i) => G.build(s, i),
@@ -423,7 +497,7 @@ import { createBoard } from './board3d.js';
     const c = G.cardData(S.card);
     const p = G.cur(S);
     const luck = S.card.kind === 'luck';
-    const stake = c.gain ? `รับ ${baht(c.gain)}` : c.lose ? `จ่าย ${baht(c.lose)}` : c.each ? `รับคนละ ${baht(c.each)}`
+    const stake = c.raid ? `ปล้นสูงสุด ${baht(c.raid)}` : c.blackout || c.blackoutSelf ? '💡 ไฟดับ' : c.shield ? '🛡️ ได้บัตรป้องกัน' : c.upgrade ? '🏗️ อัพเกรดตึกฟรี 1 ระดับ' : c.robbed ? `เสีย ${baht(c.robbed)}` : c.gain ? `รับ ${baht(c.gain)}` : c.lose ? `จ่าย ${baht(c.lose)}` : c.each ? `รับคนละ ${baht(c.each)}`
       : c.give ? `ให้คนละ ${baht(c.give)}` : c.repair ? `ระดับละ ${baht(c.repair)}` : '';
     beep([500, 700, 900], 0.06);
     const html = `<div class="flip ${S.card.kind}"><div class="big">${luck ? '❓' : '💌'}</div><h2>${luck ? 'เสี่ยงโชค' : 'ดวงชะตา'}</h2>
@@ -642,6 +716,7 @@ import { createBoard } from './board3d.js';
   function hostCmd(idx, msg) {
     if (!S || S.phase === 'over' || idx !== S.turn || !(msg.cmd in CMD)) return;
     const a = msg.arg;
+    if (msg.cmd === 'roll' && a !== undefined && !(Number.isInteger(a) && a >= 2 && a <= 12)) return;
     if ((msg.cmd === 'build' || msg.cmd === 'sell') && !(Number.isInteger(a) && a >= 0 && a < TILES.length)) return;
     if (msg.cmd === 'jail' && a !== 'pay' && a !== 'pass') return;
     const tryRun = (n = 0) => {
@@ -739,6 +814,8 @@ import { createBoard } from './board3d.js';
     <li>ช่องเสี่ยงโชคและดวงชะตา ต้องเปิดการ์ด</li>
     <li>ติดคุก: จ่ายประกันตัว ใช้บัตร หรือลุ้นแต้มคู่ (ครบ 3 ตาจ่ายประกัน)</li>
     <li>ทอยแต้มคู่ได้ทอยอีก คู่ 3 ครั้งติดเข้าคุก</li>
+    <li>ก่อนทอย เลือก "คู่" หรือ "คี่" ได้ จะมีแถบวิ่ง กด "หยุด" ให้ตรงเลขที่อยากได้</li>
+    <li>การ์ด: ปล้นเมือง (ขโมยเงินคนรวยสุด) ตัดไฟ (คนที่ดินเยอะสุดเก็บค่าเช่าไม่ได้) บัตรป้องกัน 🛡️ กันได้ทั้งสองอย่าง</li>
     <li>เงินไม่พอจ่าย ต้องขายตึกหรือที่ดินครึ่งราคา ขายหมดยังไม่พอคือล้มละลาย</li>
     <li>เมื่อจบเกม คนที่เงินสด + ทรัพย์สินมากที่สุดชนะ</li>
     <li>เล่นออนไลน์: ลาก/หมุนกระดานเพื่อเปลี่ยนมุมมอง แตะช่องเพื่อดูโฉนด</li>
