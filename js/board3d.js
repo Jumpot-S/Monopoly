@@ -66,7 +66,7 @@ function drawTile(ctx, t, i, lay, groups, ownerColor) {
     ctx.font = font(f.size);
     f.lines.forEach((l, k) => ctx.fillText(l, cx, y0 + k * lh));
     ctx.font = font(unit * 0.22);
-    ctx.globalAlpha = 0.7;
+    ctx.globalAlpha = 1;
     ctx.fillText(priceText, cx, box.y + box.h * 0.82);
     ctx.globalAlpha = 1;
   } else {
@@ -79,7 +79,7 @@ function drawTile(ctx, t, i, lay, groups, ownerColor) {
     f.lines.forEach((l, k) => ctx.fillText(l, cx, y0 + k * lh));
     if (priceText) {
       ctx.font = font(unit * 0.17);
-      ctx.globalAlpha = 0.7;
+      ctx.globalAlpha = 1;
       ctx.fillText(priceText, cx, box.y + box.h * 0.92);
       ctx.globalAlpha = 1;
     }
@@ -284,7 +284,7 @@ export function createBoard(canvas, tiles, groups) {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 200);
 
   scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 0.6));
-  const sun = new THREE.DirectionalLight('#fff0d8', 2.2);
+  const sun = new THREE.DirectionalLight('#fff0d8', 1.5);
   sun.position.set(-9, 20, 12);
   sun.castShadow = true;
   const sm = coarse ? 1024 : 2048;
@@ -325,7 +325,7 @@ export function createBoard(canvas, tiles, groups) {
   const feltCanvas = canvasOf(1024, 1024);
   const felt = new THREE.Mesh(new THREE.BoxGeometry(H * 2 - C * 2, 0.2, H * 2 - C * 2), [
     ...Array(2).fill(0).map(() => new THREE.MeshStandardMaterial({ color: '#17452f' })),
-    new THREE.MeshStandardMaterial({ map: srgb(new THREE.CanvasTexture(feltCanvas)), roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ map: srgb(new THREE.CanvasTexture(feltCanvas)), roughness: 0.95, envMapIntensity: 0.1 }),
     ...Array(3).fill(0).map(() => new THREE.MeshStandardMaterial({ color: '#17452f' })),
   ]);
   felt.position.y = 0.12;
@@ -334,8 +334,8 @@ export function createBoard(canvas, tiles, groups) {
   const drawFelt = () => {
     const x = feltCanvas.getContext('2d');
     const g = x.createRadialGradient(512, 512, 40, 512, 512, 720);
-    g.addColorStop(0, '#2f8a5f');
-    g.addColorStop(1, '#17452f');
+    g.addColorStop(0, '#1d8040');
+    g.addColorStop(1, '#0d4a25');
     x.fillStyle = g;
     x.fillRect(0, 0, 1024, 1024);
     x.save();
@@ -389,7 +389,7 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(tileGroup);
   const tileState = tiles.map(() => ({ key: null, building: null, level: -1, owner: null }));
   const tileMesh = [];
-  const tileMat = new THREE.MeshPhysicalMaterial({ color: '#f1e3c0', roughness: 0.45, clearcoat: 0.5 });
+  const tileMat = new THREE.MeshStandardMaterial({ color: '#e9d9b0', roughness: 0.8, envMapIntensity: 0.2 });
   const slabCache = new Map();
   const slabGeo = (w, d) => { const k = w + 'x' + d; if (!slabCache.has(k)) slabCache.set(k, roundedSlab(w, d, TOP + 0.02, 0.12, 0.035)); return slabCache.get(k); };
   const pickables = [];
@@ -402,7 +402,7 @@ export function createBoard(canvas, tiles, groups) {
     const base = new THREE.Mesh(slabGeo(lay.w - 0.07, lay.d - 0.07), tileMat);
     base.position.set(lay.x, -0.02, lay.z);
     base.receiveShadow = true;
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshStandardMaterial({ map: tex, color: '#cfcfcf', roughness: 0.9, envMapIntensity: 0.1 }));
     top.rotation.x = -Math.PI / 2;
     top.position.set(lay.x, TOP + 0.003, lay.z);
     top.receiveShadow = true;
