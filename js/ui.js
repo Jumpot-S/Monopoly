@@ -164,7 +164,7 @@ import { createBoard } from './board3d.js';
     } else if (t.type === 'station') {
       rows = [1, 2, 3, 4].map((n) => row(`ถือ ${n} สถานี`, baht(G.STATION_RENT[n]))).join('');
     } else rows = row('ถือ 1 แห่ง', 'แต้มเต๋า × 40') + row('ถือ 2 แห่ง', 'แต้มเต๋า × 100');
-    return `<div class="deed"><div class="deed-head" style="background:${color}"><small>โฉนดที่ดิน</small><b>${esc(t.name)}</b></div>
+    return `<div class="deed"><div class="deed-head" style="background-color:${color}"><span class="deed-icon">${t.type === 'prop' ? '🏠' : t.icon || '🏠'}</span><small>โฉนดที่ดิน</small><b>${esc(t.name)}</b></div>
       ${t.type === 'prop' && own ? `<div class="deed-art">${ART.building(own.level, S.players[own.owner].color) || '🌱'}</div>` : ''}
       <table>${rows}${row('ราคา', baht(t.price))}</table>
       ${t.group ? `<small>กลุ่ม${GROUPS[t.group].name} · ครบสี ค่าที่ดินเปล่า ×2 และสร้างได้ทุกตา</small>` : ''}

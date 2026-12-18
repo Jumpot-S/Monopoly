@@ -40,7 +40,7 @@ function drawTile(ctx, t, i, lay, groups, ownerColor) {
   const w = ctx.canvas.width;
   const h = ctx.canvas.height;
   const corner = lay.side === 'c';
-  const bg = corner ? '#f5e3a8' : t.type === 'luck' ? '#ffe1c2' : t.type === 'fate' ? '#dbeccb' : PAPER;
+  const bg = corner ? '#fbd96a' : t.type === 'luck' ? '#ffe1c2' : t.type === 'fate' ? '#dbeccb' : PAPER;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
   let box = { x: 0, y: 0, w, h };
@@ -130,16 +130,38 @@ function pipTexture(n) {
 function woodTexture() {
   const c = canvasOf(512, 512);
   const x = c.getContext('2d');
-  x.fillStyle = '#6a4228';
+  x.fillStyle = '#8a5230';
   x.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 140; i++) {
-    x.fillStyle = `rgba(${i % 2 ? '30,15,5' : '150,100,60'},${0.05 + Math.random() * 0.1})`;
-    x.fillRect(Math.random() * 512, 0, 1 + Math.random() * 5, 512);
+  for (let i = 0; i < 180; i++) {
+    x.fillStyle = `rgba(${i % 2 ? '60,25,8' : '175,115,70'},${0.04 + Math.random() * 0.09})`;
+    x.fillRect(0, Math.random() * 512, 512, 1 + Math.random() * 4);
   }
+  x.fillStyle = 'rgba(50,20,5,0.55)';
+  for (let k = 0; k < 4; k++) x.fillRect(0, k * 128, 512, 2);
   const t = srgb(new THREE.CanvasTexture(c));
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(6, 6);
+  t.repeat.set(5, 5);
+  t.anisotropy = 4;
   return t;
+}
+
+function rrPath(P, w, d, r) {
+  const x = -w / 2, y = -d / 2;
+  P.moveTo(x + r, y);
+  P.lineTo(x + w - r, y); P.quadraticCurveTo(x + w, y, x + w, y + r);
+  P.lineTo(x + w, y + d - r); P.quadraticCurveTo(x + w, y + d, x + w - r, y + d);
+  P.lineTo(x + r, y + d); P.quadraticCurveTo(x, y + d, x, y + d - r);
+  P.lineTo(x, y + r); P.quadraticCurveTo(x, y, x + r, y);
+  return P;
+}
+// กล่องขอบมนแบบมีมุมเอียง (ตั้งฐานที่ y=0 สูง h)
+function roundedSlab(w, d, h, r, bevel) {
+  const g = new THREE.ExtrudeGeometry(rrPath(new THREE.Shape(), w - bevel * 2, d - bevel * 2, r), {
+    depth: h - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6,
+  });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, bevel, 0);
+  return g;
 }
 
 const easeOutBack = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2);
@@ -148,7 +170,7 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 /* ---------- ตึก 4 ระดับ ---------- */
 function makeBuilding(level, color, dark) {
   const g = new THREE.Group();
-  const mat = (c, extra) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, ...extra });
+  const mat = (c, extra) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, ...extra });
   const add = (geo, m, x, y, z, cast = true) => {
     const mesh = new THREE.Mesh(geo, m);
     mesh.position.set(x, y, z);
@@ -157,46 +179,58 @@ function makeBuilding(level, color, dark) {
     g.add(mesh);
     return mesh;
   };
-  const walls = (cols, rows) => {
-    const win = mat(color, { map: windowTexture(cols, rows, dark) });
-    const plain = mat(color);
+  const glass = dark ? '#2a2422' : '#7fd0ff';
+  const walls = (cols, rows, tint) => {
+    const win = mat(tint || color, { map: windowTexture(cols, rows, dark), roughness: 0.3 });
+    const plain = mat(tint || color, { roughness: 0.3 });
     return [win, win, plain, plain, win, win];
   };
+  const tint = new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.35);
+  const Y0 = 0.1;
   if (level === 0) {
     add(new THREE.CylinderGeometry(0.03, 0.03, 1.1, 8), mat('#eeeeee'), 0, 0.55, 0);
     add(new THREE.BoxGeometry(0.5, 0.3, 0.02), mat(color, { side: THREE.DoubleSide }), 0.27, 0.95, 0);
     add(new THREE.CylinderGeometry(0.16, 0.2, 0.08, 12), mat('#b08850'), 0, 0.04, 0);
-  } else if (level === 1) {
-    add(new THREE.BoxGeometry(1, 0.62, 0.8), mat(color), 0, 0.31, 0);
-    const roof = add(new THREE.ConeGeometry(0.88, 0.55, 4), mat('#b5432f'), 0, 0.89, 0);
+    return g;
+  }
+  // ฐานรองสีเขียวแบบของเล่น
+  add(roundedSlab(1.55, 1.25, 0.1, 0.12, 0.03), mat('#f3ecd8'), 0, 0, 0, false);
+  add(roundedSlab(1.4, 1.1, 0.05, 0.1, 0.02), mat('#62b54c', { roughness: 0.8 }), 0, 0.09, 0, false);
+  const roofMat = mat(color, { roughness: 0.25, metalness: 0.05 });
+  const house = (x, w, doorSide) => {
+    add(new THREE.BoxGeometry(w, 0.5, 0.62), mat('#fbf3e4'), x, Y0 + 0.28, 0);
+    const roof = add(new THREE.ConeGeometry(w * 0.88, 0.48, 4), roofMat, x, Y0 + 0.78, 0);
     roof.rotation.y = Math.PI / 4;
-    roof.scale.z = 0.85;
-    add(new THREE.BoxGeometry(0.2, 0.34, 0.04), mat('#fff0a8'), 0, 0.17, 0.41, false);
+    roof.scale.z = 0.62 / w * 1.05;
+    add(new THREE.BoxGeometry(0.15, 0.28, 0.03), mat('#8a5a2b'), x + doorSide * w * 0.18, Y0 + 0.16, 0.32, false);
+    add(new THREE.BoxGeometry(0.17, 0.17, 0.03), mat(glass, { roughness: 0.1 }), x - doorSide * w * 0.22, Y0 + 0.34, 0.32, false);
+  };
+  if (level === 1) {
+    house(0, 0.8, 1);
   } else if (level === 2) {
-    add(new THREE.BoxGeometry(1.3, 1, 0.85), walls(4, 3), 0, 0.5, 0);
-    add(new THREE.BoxGeometry(1.4, 0.1, 0.95), mat('#b5432f'), 0, 1.05, 0);
+    house(-0.36, 0.66, 1);
+    house(0.36, 0.66, -1);
   } else if (level === 3) {
-    add(new THREE.BoxGeometry(0.85, 2, 0.85), walls(3, 7), -0.2, 1, 0);
-    add(new THREE.BoxGeometry(0.5, 1.1, 0.7), walls(2, 4), 0.5, 0.55, 0.05);
-    add(new THREE.BoxGeometry(0.9, 0.08, 0.9), mat('#555'), -0.2, 2.04, 0);
+    add(new THREE.BoxGeometry(0.9, 1.5, 0.8), walls(3, 6, tint), -0.12, Y0 + 0.75, 0);
+    add(new THREE.BoxGeometry(0.5, 0.8, 0.7), walls(2, 3, tint), 0.5, Y0 + 0.4, 0.05);
+    add(new THREE.BoxGeometry(0.96, 0.07, 0.86), mat('#ffffff'), -0.12, Y0 + 1.53, 0);
   } else {
-    add(new THREE.BoxGeometry(1.6, 0.9, 1), walls(6, 3), 0, 0.45, 0);
-    add(new THREE.BoxGeometry(0.95, 2.4, 0.95), walls(3, 8), 0, 1.2, 0);
-    const roof = add(new THREE.ConeGeometry(0.85, 0.7, 4), mat('#f7c948', { metalness: 0.4, roughness: 0.35 }), 0, 2.75, 0);
-    roof.rotation.y = Math.PI / 4;
-    add(new THREE.BoxGeometry(0.7, 0.2, 0.06), mat('#f7c948', { emissive: '#f7a800', emissiveIntensity: 0.7 }), 0, 0.95, 0.53, false);
+    add(new THREE.BoxGeometry(1.3, 0.55, 0.9), walls(5, 2, tint), 0, Y0 + 0.28, 0);
+    add(new THREE.BoxGeometry(0.85, 2.3, 0.72), walls(3, 9, tint), 0, Y0 + 1.45, 0);
+    add(new THREE.BoxGeometry(0.55, 0.3, 0.5), walls(2, 1, tint), 0, Y0 + 2.75, 0);
+    add(new THREE.CylinderGeometry(0.015, 0.03, 0.7, 8), mat('#f7c948', { metalness: 0.8, roughness: 0.2 }), 0, Y0 + 3.25, 0);
   }
   return g;
 }
 
 function makePawn(color) {
-  const pts = [[0, 0], [0.34, 0], [0.36, 0.07], [0.27, 0.16], [0.17, 0.4], [0.13, 0.62], [0.2, 0.68], [0.12, 0.74], [0, 0.74]]
+  const pts = [[0, 0], [0.38, 0], [0.4, 0.05], [0.37, 0.12], [0.2, 0.3], [0.13, 0.55], [0.12, 0.68], [0, 0.68]]
     .map(([r, y]) => new THREE.Vector2(r, y));
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.1 });
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.12 });
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), m);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 16), m);
-  head.position.y = 0.92;
+  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), m);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 28, 20), m);
+  head.position.y = 0.88;
   [body, head].forEach((x) => { x.castShadow = true; g.add(x); });
   return g;
 }
@@ -224,11 +258,32 @@ export function createBoard(canvas, tiles, groups) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const scene = new THREE.Scene();
+  // แสงสะท้อนจำลอง ให้ผิวมันและทองเงา
+  {
+    const envScene = new THREE.Scene();
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+      fragmentShader: 'varying vec3 p; void main(){ vec3 top=vec3(.9,.92,1.), mid=vec3(.3,.24,.2), bot=vec3(.06,.04,.03); vec3 c = p.y>0. ? mix(mid, top, p.y) : mix(mid, bot, -p.y); gl_FragColor=vec4(c,1.); }',
+    }));
+    envScene.add(sky);
+    [[0, 30, 0, 40, 40, 5], [-35, 15, 10, 14, 24, 4], [30, 12, -20, 12, 20, 3]].forEach(([x, y, z, w, h, k]) => {
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.97, 0.9).multiplyScalar(k), side: THREE.DoubleSide }));
+      panel.position.set(x, y, z);
+      panel.lookAt(0, 0, 0);
+      envScene.add(panel);
+    });
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(envScene, 0.03).texture;
+    scene.environmentIntensity = 0.85;
+    pm.dispose();
+    sky.geometry.dispose();
+  }
   scene.background = new THREE.Color('#2a1a10');
   scene.fog = new THREE.Fog('#2a1a10', 40, 90);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 200);
 
-  scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 1.05));
+  scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 0.6));
   const sun = new THREE.DirectionalLight('#fff0d8', 2.2);
   sun.position.set(-9, 20, 12);
   sun.castShadow = true;
@@ -239,15 +294,28 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(sun);
 
   // โต๊ะไม้ และฐานกระดาน
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.85 }));
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.5, color: '#b99573', envMapIntensity: 0.35 }));
   table.rotation.x = -Math.PI / 2;
   table.position.y = -0.62;
   table.receiveShadow = true;
   scene.add(table);
-  const rim = new THREE.Mesh(new THREE.BoxGeometry(H * 2 + 1, 0.6, H * 2 + 1), new THREE.MeshStandardMaterial({ color: '#c9962f', roughness: 0.45, metalness: 0.3 }));
+  const gold = new THREE.MeshPhysicalMaterial({ color: '#e3a417', metalness: 1, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.15, envMapIntensity: 1.8 });
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(H * 2 + 1.8, 0.6, H * 2 + 1.8), gold);
   rim.position.y = -0.32;
   rim.castShadow = rim.receiveShadow = true;
   scene.add(rim);
+  // กรอบทองโค้งมน ยกสูงรอบกระดาน
+  {
+    const out = H * 2 + 1.8;
+    const shape = rrPath(new THREE.Shape(), out - 0.2, out - 0.2, 1.1);
+    shape.holes.push(rrPath(new THREE.Path(), H * 2 + 0.3, H * 2 + 0.3, 0.12));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.1, bevelSegments: 4, curveSegments: 14 });
+    geo.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(geo, gold);
+    ring.position.y = 0.0;
+    ring.castShadow = ring.receiveShadow = true;
+    scene.add(ring);
+  }
   const slab = new THREE.Mesh(new THREE.BoxGeometry(H * 2, 0.3, H * 2), new THREE.MeshStandardMaterial({ color: '#3b2417', roughness: 0.7 }));
   slab.position.y = -0.02;
   slab.receiveShadow = true;
@@ -321,6 +389,9 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(tileGroup);
   const tileState = tiles.map(() => ({ key: null, building: null, level: -1, owner: null }));
   const tileMesh = [];
+  const tileMat = new THREE.MeshPhysicalMaterial({ color: '#f1e3c0', roughness: 0.45, clearcoat: 0.5 });
+  const slabCache = new Map();
+  const slabGeo = (w, d) => { const k = w + 'x' + d; if (!slabCache.has(k)) slabCache.set(k, roundedSlab(w, d, TOP + 0.02, 0.12, 0.035)); return slabCache.get(k); };
   const pickables = [];
   const ownerColors = {};
   tiles.forEach((t, i) => {
@@ -328,12 +399,12 @@ export function createBoard(canvas, tiles, groups) {
     const cv = canvasOf(Math.round(lay.w * PX), Math.round(lay.d * PX));
     const tex = srgb(new THREE.CanvasTexture(cv));
     tex.anisotropy = 4;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(lay.w - 0.06, TOP, lay.d - 0.06), new THREE.MeshStandardMaterial({ color: '#d8c8a4', roughness: 0.7 }));
-    base.position.set(lay.x, TOP / 2 - 0.02, lay.z);
+    const base = new THREE.Mesh(slabGeo(lay.w - 0.07, lay.d - 0.07), tileMat);
+    base.position.set(lay.x, -0.02, lay.z);
     base.receiveShadow = true;
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(lay.w - 0.06, lay.d - 0.06), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
     top.rotation.x = -Math.PI / 2;
-    top.position.set(lay.x, TOP - 0.018, lay.z);
+    top.position.set(lay.x, TOP + 0.003, lay.z);
     top.receiveShadow = true;
     top.userData.tile = i;
     base.userData.tile = i;
