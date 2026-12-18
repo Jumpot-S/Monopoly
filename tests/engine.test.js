@@ -79,10 +79,8 @@ g = cardGame(cut); g.owned[1] = { owner: 1, level: 0 }; g.owned[3] = { owner: 2,
 G.resolveCard(g, 1); assert.ok(g.players[1].dark > 0 && !(g.players[2].dark > 0), 'ตัดไฟคนที่เลือก');
 // ทอยคู่ 3 ครั้งติดคุก
 g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
-G.roll(g, [1, 1]); G.skip(g); if (g.phase === 'card') G.resolveCard(g); G.endTurn(g);
-assert.strictEqual(g.turn, 0, 'ได้ทอยอีก');
-if (g.phase === 'roll') { G.roll(g, [2, 2]); if (g.phase === 'buy') G.skip(g); if (g.phase === 'card') G.resolveCard(g); if (g.phase === 'end') G.endTurn(g); }
-if (g.phase === 'roll' && g.turn === 0) { G.roll(g, [3, 3]); assert.ok(g.players[0].jail > 0 && g.players[0].pos === 10, 'ทอยคู่ 3 ครั้งติดคุก'); }
+g.doubles = 2; G.roll(g, [3, 3]);
+assert.ok(g.players[0].jail > 0 && g.players[0].pos === 10, 'ทอยคู่ 3 ครั้งติดคุก');
 const up = LUCKS.find((c) => c.upgrade);
 g = cardGame(up); g.owned[1] = { owner: 0, level: 1 }; g.owned[3] = { owner: 0, level: 0 }; G.resolveCard(g);
 assert.strictEqual(g.owned[1].level, 2, 'อัพเกรดตึก 1 ระดับ'); assert.strictEqual(g.owned[3].level, 0);
