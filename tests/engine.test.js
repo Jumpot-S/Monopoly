@@ -80,6 +80,33 @@ G.resolveCard(g, 1); assert.ok(g.players[1].dark > 0 && !(g.players[2].dark > 0)
 g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
 g.doubles = 2; G.roll(g, [3, 3]);
 assert.ok(g.players[0].jail > 0 && g.players[0].pos === 10, 'ทอยคู่ 3 ครั้งติดคุก');
+// ซื้อกิจการ
+g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
+g.owned[3] = { owner: 1, level: 1 }; g.players[0].pos = 1; g.players[0].cash = 20000;
+G.roll(g, [1, 1]); if (g.phase === 'card') G.resolveCard(g);
+if (g.players[0].pos === 3 && g.phase === 'end') {
+  const cost = G.takeoverCost(g, 3), c0 = g.players[0].cash, c1 = g.players[1].cash;
+  assert.ok(G.canTakeover(g), 'ซื้อกิจการได้');
+  G.takeover(g);
+  assert.strictEqual(g.owned[3].owner, 0); assert.strictEqual(g.players[0].cash, c0 - cost); assert.strictEqual(g.players[1].cash, c1 + cost);
+  assert.ok(!G.canTakeover(g));
+}
+g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
+g.owned[3] = { owner: 1, level: 4 }; g.canTake = 3; g.phase = 'end'; g.players[0].pos = 3;
+assert.ok(!G.canTakeover(g), 'โรงแรมซื้อทับไม่ได้');
+// เหตุการณ์เมือง: ค่าผ่านทาง
+g = G.newGame([{ name: 'ก' }, { name: 'ข' }]);
+g.owned[3] = { owner: 1, level: 0 };
+const r0 = G.rentOf(g, 3);
+g.event = { kind: 'recession', until: 9 }; assert.strictEqual(G.rentOf(g, 3), Math.round(r0 / 2 / 10) * 10);
+g.event = { kind: 'olympics', tile: 3, until: 9 }; assert.strictEqual(G.rentOf(g, 3), Math.round(r0 * 3 / 10) * 10);
+g.event = { kind: 'festival', group: TILES[3].group, until: 9 }; assert.strictEqual(G.rentOf(g, 3), r0 * 2);
+g.event = { kind: 'boom', until: 9 }; assert.strictEqual(G.goBonus(g), G.GO_BONUS * 2);
+// เหตุการณ์สุ่มเกิดและหมดอายุ
+g = G.newGame([{ name: 'ก' }, { name: 'ข' }]); g.owned[3] = { owner: 0, level: 0 };
+let got = 0; for (let k = 0; k < 200; k++) { g.event = null; G.rollEvent(g); if (g.event) got++; }
+assert.ok(got > 50 && got < 170, 'สุ่มเหตุการณ์ ~55%');
+g.event = { kind: 'boom', until: 3, icon: 'x', title: 't' }; g.round = 4; G.rollEvent(g); assert.ok(!g.event || g.event.until > 3, 'หมดอายุ');
 const up = LUCKS.find((c) => c.upgrade);
 g = cardGame(up); g.owned[1] = { owner: 0, level: 1 }; g.owned[3] = { owner: 0, level: 0 }; G.resolveCard(g);
 assert.strictEqual(g.owned[1].level, 2, 'อัพเกรดตึก 1 ระดับ'); assert.strictEqual(g.owned[3].level, 0);

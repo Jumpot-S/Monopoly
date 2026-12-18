@@ -118,6 +118,17 @@ aside { flex: none; }
 
 /* แถบวิ่งเลือกเลข */
 
+/* เหตุการณ์เมือง + อีโมจิ */
+#event { margin-top: 6px; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; background: linear-gradient(#ffd75e, #f0a920); color: #3b2417; box-shadow: 0 2px 0 #8a5d12; text-align: center; }
+#event[hidden], #emo-list[hidden] { display: none; }
+#emotes { position: absolute; left: 10px; bottom: 10px; z-index: 4; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+#emo-toggle { width: 46px; height: 46px; border-radius: 50%; border: 3px solid var(--gold); background: var(--paper); font-size: 24px; cursor: pointer; box-shadow: 0 3px 0 #7a5410; }
+#emo-list { display: flex; gap: 4px; padding: 6px; border-radius: 99px; background: var(--paper); box-shadow: 0 3px 10px #0005; }
+#emo-list button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; font-size: 24px; cursor: pointer; }
+#emo-list button:active { transform: scale(1.25); }
+.float.emote { font-size: 44px; padding: 0 14px; background: none; text-shadow: 0 3px 8px #0008; animation-duration: 2.4s; }
+.float.emote small { display: block; font-size: 13px; text-align: center; color: #fff; background: #0008; border-radius: 99px; padding: 0 8px; }
+.float.news { background: linear-gradient(#ffd75e, #f0a920); color: #3b2417; font-weight: 700; font-size: 20px; animation-duration: 3.4s; }
 /* ออนไลน์ */
 #online, #lobby { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .or { text-align: center; opacity: .7; }

@@ -241,6 +241,14 @@ import { createBoard } from './board3d.js';
     $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
       <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}${Net.role !== 'off' && q.id === Net.me ? ' (คุณ)' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
       <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}${q.shield ? ` · 🛡️×${q.shield}` : ''}${q.dark > 0 ? ' · 💡ดับ' : ''}</small></button></li>`).join('');
+    const ev = S.event;
+    $('#event').hidden = !ev;
+    if (ev) {
+      const n = ev.until - S.round + 1;
+      $('#event').textContent = `${ev.icon} ${ev.title}: ${ev.text} · อีก ${n} รอบ`;
+      if (lastEvent !== ev.id) { floatText(`${ev.icon} ${ev.title}! ${ev.text}`, 'news'); sfx.good(); }
+    }
+    lastEvent = ev ? ev.id : null;
     $('#log').innerHTML = S.log.map((l) => `<li>${esc(l)}</li>`).join('');
     $('#turn-name').innerHTML = `${chip(p)} ตาของ ${esc(p.name)}`;
     $('#message').textContent = S.log[0] || 'กดทอยเต๋าเพื่อเริ่มเกม';
@@ -288,7 +296,9 @@ import { createBoard } from './board3d.js';
     } else if (S.phase === 'end') {
       const offerBuild = S.canBuild === here && G.canBuild(S, here);
       if (offerBuild) add(`🏗️ สร้าง${G.LEVEL_NAMES[S.owned[here].level + 1]} (${baht(G.buildCost(here))})`, () => dispatch('build', here), true);
-      add(S.again && !p.jail && !p.out ? '🎲 แต้มคู่! ทอยอีก' : 'จบตา ➜', () => dispatch('end'), !offerBuild);
+      const take = G.canTakeover(S);
+      if (take) add(`🏢 ซื้อกิจการ ${baht(G.takeoverCost(S, here))}`, () => dispatch('takeover'), true);
+      add(S.again && !p.jail && !p.out ? '🎲 แต้มคู่! ทอยอีก' : 'จบตา ➜', () => dispatch('end'), !offerBuild && !take);
     }
   }
 
@@ -308,6 +318,7 @@ import { createBoard } from './board3d.js';
     settle: (s) => G.settle(s),
     auto: (s) => G.autoSettle(s),
     card: (s, t) => G.resolveCard(s, t),
+    takeover: (s) => G.takeover(s),
     end: (s) => G.endTurn(s),
   };
   let pending = false;
@@ -329,11 +340,12 @@ import { createBoard } from './board3d.js';
     const mine = session;
     const r = CMD[cmd](S, arg);
     const events = Array.isArray(r) ? r : [];
-    if (cmd === 'buy' || cmd === 'build') sfx.good();
+    if (cmd === 'buy' || cmd === 'build' || cmd === 'takeover') sfx.good();
     else if (cmd === 'sell') sfx.step();
     save();
     if (Net.role === 'host') Net.broadcast({ t: 'state', state: S, events });
     renderActions();
+    botReact(events);
     await animate(events);
     if (mine !== session) return;
     busy = false;
@@ -392,6 +404,42 @@ import { createBoard } from './board3d.js';
         floatMoney(e.player, e.amount);
       }
       if (mine !== session) return;
+    }
+  }
+
+  let lastEvent = null;
+  function floatText(text, cls) {
+    const el = document.createElement('b');
+    el.className = 'float ' + cls;
+    el.textContent = text;
+    $('#floats').append(el);
+    setTimeout(() => el.remove(), 3600);
+  }
+
+  /* ---------- อีโมจิ ---------- */
+  const EMOTES = ['😂', '👏', '😱', '😡', '💰', '🙏'];
+  let lastEmote = 0;
+  function showEmote(who, e) {
+    if (!EMOTES.includes(e) && !['😎', '😭'].includes(e)) return;
+    const q = S && S.players[who];
+    const el = document.createElement('b');
+    el.className = 'float emote';
+    el.innerHTML = `${e}<small>${esc(q ? q.name : '')}</small>`;
+    $('#floats').append(el);
+    setTimeout(() => el.remove(), 2600);
+  }
+  function sendEmote(e, who = Net.role === 'off' ? S.turn : Net.me) {
+    if (!S || Date.now() - lastEmote < 1200) return;
+    lastEmote = Date.now();
+    if (Net.role === 'guest') { Net.send({ t: 'emote', e }); showEmote(who, e); return; }
+    showEmote(who, e);
+    if (Net.role === 'host') Net.broadcast({ t: 'emote', who, e });
+  }
+  // บอทมีปฏิกิริยาเวลาได้/เสียเงินก้อนใหญ่
+  function botReact(events) {
+    for (const ev of events) {
+      if (ev.type !== 'money' || Math.abs(ev.amount) < 1500 || !S.players[ev.player].bot || Math.random() > 0.6) continue;
+      setTimeout(() => { if (S) { showEmote(ev.player, ev.amount > 0 ? '😎' : '😭'); if (Net.role === 'host') Net.broadcast({ t: 'emote', who: ev.player, e: ev.amount > 0 ? '😎' : '😭' }); } }, 700);
     }
   }
 
@@ -465,7 +513,7 @@ import { createBoard } from './board3d.js';
     if (!G.cur(S).bot) {
       // คนเล่น: ทำเสร็จแล้วจบตาให้เอง (ยกเว้นยังมีตึกให้เลือกสร้างที่ช่องนี้)
       const q = G.cur(S);
-      if (S.phase === 'end' && !(S.canBuild === q.pos && G.canBuild(S, q.pos))) {
+      if (S.phase === 'end' && !(S.canBuild === q.pos && G.canBuild(S, q.pos)) && !G.canTakeover(S)) {
         botTimer = setTimeout(() => { if (S && !busy && !dialog.open && S.phase === 'end' && !G.cur(S).bot) run('end'); }, 800);
       }
       return;
@@ -484,7 +532,10 @@ import { createBoard } from './board3d.js';
       } else if (S.phase === 'buy') run(p.cash - TILES[p.pos].price >= 1000 ? 'buy' : 'skip');
       else if (S.phase === 'card') showCard();
       else if (S.phase === 'debt') run('auto');
-      else if (S.phase === 'end') run('end');
+      else if (S.phase === 'end') {
+        if (G.canTakeover(S) && p.cash - G.takeoverCost(S, p.pos) >= 3500) run('takeover');
+        else run('end');
+      }
     }, 900);
   }
 
@@ -632,6 +683,7 @@ import { createBoard } from './board3d.js';
       onMsg(conn, msg) {
         const idx = seats.indexOf(conn);
         if (idx > 0 && msg.t === 'cmd') hostCmd(idx, msg);
+        else if (idx > 0 && msg.t === 'emote' && EMOTES.includes(msg.e)) { showEmote(idx, msg.e); Net.broadcast({ t: 'emote', who: idx, e: msg.e }); }
       },
       onLeave(conn) {
         const idx = seats.indexOf(conn);
@@ -694,6 +746,8 @@ import { createBoard } from './board3d.js';
         } else if (msg.t === 'start') {
           Net.me = msg.you;
           enterGame(msg.state);
+        } else if (msg.t === 'emote') {
+          if (S && Number.isInteger(msg.who) && msg.who !== Net.me) showEmote(msg.who, msg.e);
         } else if (msg.t === 'state') {
           onState(msg);
         } else if (msg.t === 'closed') {
@@ -748,6 +802,8 @@ import { createBoard } from './board3d.js';
 
   /* ---------- เมนู ---------- */
   const RULES = `<h2>📖 วิธีเล่น</h2><ul class="text">
+    <li>ตกช่องของคนอื่น จ่ายค่าผ่านทางแล้วซื้อกิจการทับได้ในราคา 2 เท่า (โรงแรมซื้อทับไม่ได้)</li>
+    <li>ทุกรอบมีโอกาสเกิดเหตุการณ์เมือง เช่น เทศกาล มหกรรมกีฬา เศรษฐกิจบูม/ตกต่ำ ดูแถบสีทองบนจอ</li>
     <li>ทอยเต๋าเดินรอบกระดาน ผ่านจุดเริ่มต้นรับ ${baht(G.GO_BONUS)}</li>
     <li>ตกที่ดินว่าง ซื้อแล้วรับโฉนด คนอื่นมาตกต้องจ่ายค่าเช่า</li>
     <li>สร้างตึก 4 ระดับ: บ้าน → ตึกแถว → คอนโด → โรงแรม ค่าเช่าสูงขึ้นมาก</li>
@@ -801,6 +857,12 @@ import { createBoard } from './board3d.js';
   $('#players').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (b) lands(+b.dataset.p);
+  });
+  $('#emo-list').innerHTML = EMOTES.map((e) => `<button type="button" data-e="${e}" aria-label="ส่ง ${e}">${e}</button>`).join('');
+  $('#emo-toggle').onclick = () => { $('#emo-list').hidden = !$('#emo-list').hidden; };
+  $('#emo-list').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-e]');
+    if (b) { sendEmote(b.dataset.e); $('#emo-list').hidden = true; }
   });
   $('#btn-lands').onclick = () => lands(Net.role === 'off' ? S.turn : Net.me);
 

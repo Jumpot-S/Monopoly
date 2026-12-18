@@ -1,7 +1,7 @@
 /* เอนจินกติกา ไม่ยุ่งกับหน้าจอ สถานะทั้งหมดเป็น JSON จึงบันทึก/โหลดได้ */
 (function (root) {
   const D = typeof module !== 'undefined' ? require('./data.js') : root.DATA;
-  const { TILES, LUCKS, FATES } = D;
+  const { GROUPS, TILES, LUCKS, FATES } = D;
 
   const GO_BONUS = 1500;
   const BAIL = 500;
@@ -33,7 +33,7 @@
       owned: {}, // ช่อง -> { owner, level }
       turn: 0, round: 1, pot: 0,
       phase: 'roll', // roll | buy | card | debt | end | over
-      dice: [1, 1], doubles: 0, again: false, canBuild: null,
+      dice: [1, 1], doubles: 0, again: false, canBuild: null, canTake: null, event: null,
       card: null, debt: null,
       decks: { luck: [], fate: [] },
       log: [], startedAt: now, winner: null, reason: '',
@@ -54,10 +54,79 @@
     const t = TILES[i];
     const own = s.owned[i];
     const count = TILES.filter((x, j) => x.type === t.type && s.owned[j]?.owner === own.owner).length;
-    if (t.type === 'station') return STATION_RENT[count];
-    if (t.type === 'util') return (dice[0] + dice[1]) * (count > 1 ? 100 : 40);
-    const base = rentTable(i)[own.level];
-    return own.level === 0 && hasSet(s, own.owner, t.group) ? base * 2 : base;
+    let r;
+    if (t.type === 'station') r = STATION_RENT[count];
+    else if (t.type === 'util') r = (dice[0] + dice[1]) * (count > 1 ? 100 : 40);
+    else {
+      const base = rentTable(i)[own.level];
+      r = own.level === 0 && hasSet(s, own.owner, t.group) ? base * 2 : base;
+    }
+    const ev = s.event;
+    if (ev) {
+      if (ev.kind === 'recession') r *= 0.5;
+      else if (ev.kind === 'festival' && t.group === ev.group) r *= 2;
+      else if (ev.kind === 'olympics' && i === ev.tile) r *= 3;
+    }
+    return Math.round(r / 10) * 10;
+  }
+
+  const goBonus = (s) => (s.event && s.event.kind === 'boom' ? GO_BONUS * 2 : GO_BONUS);
+
+  // เหตุการณ์เมือง: สุ่มตอนขึ้นรอบใหม่ มีผลหลายรอบ
+  function rollEvent(s) {
+    if (s.event && s.round > s.event.until) {
+      log(s, `${s.event.icon} จบเหตุการณ์: ${s.event.title}`);
+      s.event = null;
+    }
+    if (s.event || rand(100) >= 55) return;
+    const kinds = ['festival', 'recession', 'boom', 'olympics'];
+    const kind = kinds[rand(kinds.length)];
+    let ev;
+    if (kind === 'festival') {
+      const owned = [...new Set(Object.keys(s.owned).map((i) => TILES[i].group).filter(Boolean))];
+      const gs = owned.length ? owned : Object.keys(GROUPS);
+      const group = gs[rand(gs.length)];
+      ev = { kind, icon: '🎉', group, title: `เทศกาลกลุ่ม${GROUPS[group].name}`, text: `ค่าผ่านทางกลุ่ม${GROUPS[group].name} ×2`, rounds: 3 };
+    } else if (kind === 'recession') {
+      ev = { kind, icon: '📉', title: 'เศรษฐกิจตกต่ำ', text: 'ค่าผ่านทางทุกช่องลดครึ่งหนึ่ง', rounds: 2 };
+    } else if (kind === 'boom') {
+      ev = { kind, icon: '🏦', title: 'เศรษฐกิจบูม', text: `ผ่านจุดเริ่มต้นรับ ${baht(GO_BONUS * 2)}`, rounds: 2 };
+    } else {
+      const owned = Object.keys(s.owned).map(Number).filter((i) => TILES[i].type === 'prop');
+      if (!owned.length) return;
+      const tile = owned[rand(owned.length)];
+      ev = { kind, icon: '🏅', tile, title: `มหกรรมกีฬาที่${TILES[tile].name}`, text: `ค่าผ่านทาง${TILES[tile].name} ×3`, rounds: 3 };
+    }
+    ev.until = s.round + ev.rounds - 1;
+    ev.id = s.round + ':' + kind;
+    s.event = ev;
+    log(s, `${ev.icon} ${ev.title}! ${ev.text} (${ev.rounds} รอบ)`);
+  }
+
+  // ซื้อกิจการ: ซื้อทับช่องของคนอื่นในราคา 2 เท่าของมูลค่า (ยกเว้นโรงแรม)
+  const takeoverCost = (s, i) => 2 * (TILES[i].price + s.owned[i].level * buildCost(i));
+  function canTakeover(s) {
+    const p = cur(s);
+    const i = p.pos;
+    const o = s.owned[i];
+    return s.phase === 'end' && !p.out && s.canTake === i && !!o && o.owner !== p.id &&
+      TILES[i].type === 'prop' && o.level < MAX_LEVEL && p.cash >= takeoverCost(s, i);
+  }
+  function takeover(s) {
+    const events = [];
+    if (!canTakeover(s)) return events;
+    const p = cur(s);
+    const i = p.pos;
+    const o = s.owned[i];
+    const owner = s.players[o.owner];
+    const c = takeoverCost(s, i);
+    p.cash -= c;
+    owner.cash += c;
+    o.owner = p.id;
+    s.canTake = null;
+    events.push({ type: 'money', player: p.id, amount: -c }, { type: 'money', player: owner.id, amount: c });
+    log(s, `🏢 ${p.name} ซื้อกิจการ${TILES[i].name}จาก ${owner.name} ในราคา ${baht(c)}`);
+    return events;
   }
 
   // มูลค่ารวม ใช้ตัดสินผู้ชนะ
@@ -183,9 +252,10 @@
     const p = cur(s);
     events.push({ type: 'move', player: p.id, to, forward });
     if (forward && to <= p.pos) {
-      p.cash += GO_BONUS;
-      events.push({ type: 'money', player: p.id, amount: GO_BONUS });
-      log(s, `🏁 ${p.name} ผ่านจุดเริ่มต้น รับ ${baht(GO_BONUS)}`);
+      const gb = goBonus(s);
+      p.cash += gb;
+      events.push({ type: 'money', player: p.id, amount: gb });
+      log(s, `🏁 ${p.name} ผ่านจุดเริ่มต้น รับ ${baht(gb)}`);
     }
     p.pos = to;
   }
@@ -213,6 +283,7 @@
           events.push({ type: 'money', player: owner.id, amount });
           charge(s, [{ id: owner.id, amount }]);
         }
+        if (s.phase === 'end' && t.type === 'prop') s.canTake = i;
       }
     } else if (t.type === 'tax') {
       log(s, `${p.name} จ่าย${t.name} ${baht(t.amount)}`);
@@ -240,6 +311,7 @@
     const p = cur(s);
     s.dice = dice || [1 + rand(6), 1 + rand(6)];
     s.canBuild = null;
+    s.canTake = null;
     const [a, b] = s.dice;
     const double = a === b;
     events.push({ type: 'dice', dice: s.dice });
@@ -403,6 +475,7 @@
   function endTurn(s, now = Date.now()) {
     if (s.phase !== 'end') return false;
     s.canBuild = null;
+    s.canTake = null;
     if (active(s).length <= 1) { finish(s, 'คนอื่นล้มละลายหมดแล้ว'); return true; }
     if (s.again && !cur(s).out && !cur(s).jail) {
       s.again = false;
@@ -420,6 +493,7 @@
       if (s.opt.rounds && s.round >= s.opt.rounds) { finish(s, `เล่นครบ ${s.opt.rounds} รอบ`); return true; }
       if (s.opt.minutes && now - s.startedAt >= s.opt.minutes * 60000) { finish(s, `ครบเวลา ${s.opt.minutes} นาที`); return true; }
       s.round++;
+      rollEvent(s);
     }
     s.phase = 'roll';
     return true;
@@ -428,7 +502,7 @@
   const api = {
     GO_BONUS, BAIL, MAX_LEVEL, LEVEL_NAMES, STATION_RENT, DEFAULTS,
     newGame, roll, leaveJail, buy, skip, build, canBuild, sell, settle, canRaise, autoSettle,
-    resolveCard, targetsFor, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
+    resolveCard, targetsFor, takeover, canTakeover, takeoverCost, goBonus, rollEvent, endTurn, finish, cur, active, cardData, rentOf, rentTable, buildCost, worth,
     ranking, propsOf, hasSet, total, baht,
   };
   if (typeof module !== 'undefined') module.exports = api;
