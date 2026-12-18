@@ -275,7 +275,7 @@ export function createBoard(canvas, tiles, groups) {
     });
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromScene(envScene, 0.03).texture;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = 0.6;
     pm.dispose();
     sky.geometry.dispose();
   }
@@ -283,8 +283,8 @@ export function createBoard(canvas, tiles, groups) {
   scene.fog = new THREE.Fog('#2a1a10', 40, 90);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 200);
 
-  scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 0.6));
-  const sun = new THREE.DirectionalLight('#fff0d8', 1.5);
+  scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 0.45));
+  const sun = new THREE.DirectionalLight('#fff0d8', 1.1);
   sun.position.set(-9, 20, 12);
   sun.castShadow = true;
   const sm = coarse ? 1024 : 2048;
@@ -353,27 +353,33 @@ export function createBoard(canvas, tiles, groups) {
     x.restore();
     felt.material[2].map.needsUpdate = true;
   };
-  const deckMat = (c, label) => {
-    const cv = canvasOf(256, 160);
+  const deckMat = (c, label, icon) => {
+    const cv = canvasOf(512, 320);
     const x = cv.getContext('2d');
     x.fillStyle = c;
-    x.fillRect(0, 0, 256, 160);
+    x.fillRect(0, 0, 512, 320);
     x.strokeStyle = '#fff';
-    x.lineWidth = 8;
-    x.strokeRect(10, 10, 236, 140);
-    x.fillStyle = '#fff';
+    x.lineWidth = 14;
+    x.strokeRect(14, 14, 484, 292);
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.font = font(46);
-    x.fillText(label, 128, 80);
-    return new THREE.MeshStandardMaterial({ map: srgb(new THREE.CanvasTexture(cv)), roughness: 0.6 });
+    x.font = '110px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    x.fillText(icon, 256, 105);
+    x.font = font(88);
+    x.lineJoin = 'round';
+    x.strokeStyle = '#3b2417';
+    x.lineWidth = 16;
+    x.strokeText(label, 256, 226);
+    x.fillStyle = '#fff';
+    x.fillText(label, 256, 226);
+    return new THREE.MeshBasicMaterial({ map: srgb(new THREE.CanvasTexture(cv)) });
   };
   const decks = [];
   const makeDecks = () => {
     decks.forEach((d) => scene.remove(d));
     decks.length = 0;
-    [['#f59331', 'เสี่ยงโชค', -3.2, 0.5], ['#2f7fe0', 'ดวงชะตา', 3.2, -0.5]].forEach(([c, label, x, rot]) => {
-      const m = deckMat(c, label);
+    [['#e8761a', 'เสี่ยงโชค', '❓', -3.2, 0.5], ['#2468d6', 'ดวงชะตา', '💌', 3.2, -0.5]].forEach(([c, label, icon, x, rot]) => {
+      const m = deckMat(c, label, icon);
       const side = new THREE.MeshStandardMaterial({ color: '#fffdf4' });
       const d = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 1.65), [side, side, m, side, side, side]);
       d.position.set(x, 0.45, -3.4);
