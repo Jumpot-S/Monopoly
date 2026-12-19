@@ -35,8 +35,9 @@ h2 { font-size: 20px; margin: 8px 0; }
 .panel { width: min(460px, 100%); background: var(--paper); color: var(--ink); padding: 20px; border-radius: 22px; display: grid; gap: 10px; }
 .panel .btn:not(.primary) { background: #efdfb8; color: var(--ink); }
 input[type=text], select { min-height: 44px; padding: 6px 10px; border: 2px solid #dcc79a; border-radius: 10px; background: #fff; color: var(--ink); min-width: 0; }
-.pawn svg { display: block; width: 26px; height: 36px; }
-.player-row { display: grid; grid-template-columns: 28px 1fr auto 40px; gap: 6px; align-items: center; margin-bottom: 8px; }
+.char { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 3px solid #fff; background: var(--c); font-size: 24px; cursor: pointer; box-shadow: 0 2px 0 #0004, 0 0 0 2px var(--c); }
+.char:active { transform: scale(.92); }
+.player-row { display: grid; grid-template-columns: 48px 1fr auto 40px; gap: 6px; align-items: center; margin-bottom: 8px; }
 .player-row label { font-size: 13px; white-space: nowrap; }
 .field { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .check { display: flex; gap: 8px; align-items: center; }
@@ -61,7 +62,7 @@ input[type=text], select { min-height: 44px; padding: 6px 10px; border: 2px soli
 #actions > * { pointer-events: auto; }
 #actions:not(:has(button)):not(:empty) { background: #1c0f07b0; width: max-content; margin: 0 auto; padding: 8px 16px; border-radius: 14px; }
 #gl-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #2a1a10; }
-.chip { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--c); border: 2px solid #fff; }
+.chip { display: inline-grid; place-items: center; width: 1.45em; height: 1.45em; font-size: .85em; font-style: normal; line-height: 1; vertical-align: middle; border-radius: 50%; background: var(--c); border: 2px solid #fff; box-shadow: 0 1px 3px #0005; }
 #floats { position: absolute; inset: auto 0 72px 0; display: grid; justify-items: center; gap: 4px; pointer-events: none; z-index: 3; }
 .float { padding: 4px 18px; border-radius: 99px; font-size: 18px; background: var(--paper); animation: rise 1.8s ease-out forwards; }
 .float.plus { color: #157a3a; }

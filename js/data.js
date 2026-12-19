@@ -82,7 +82,17 @@
     { text: 'ไฟฟ้าขัดข้อง ที่ดินของคุณไฟดับ 1 รอบ (บัตรป้องกันช่วยได้)', blackoutSelf: 2 },
   ];
 
-  const data = { GROUPS, TILES, LUCKS, FATES };
+  // ตัวละครที่ใช้เดิน (สีประจำตัวละครคือสีของผู้เล่น)
+  const CHARS = [
+    { key: 'bear', name: 'หมีน้อย', icon: '🐻', color: '#e23b3b' },
+    { key: 'bunny', name: 'กระต่าย', icon: '🐰', color: '#2f7fe0' },
+    { key: 'frog', name: 'กบเขียว', icon: '🐸', color: '#27a45c' },
+    { key: 'cat', name: 'แมวส้ม', icon: '🐱', color: '#f59331' },
+    { key: 'penguin', name: 'เพนกวิน', icon: '🐧', color: '#8e4fc4' },
+    { key: 'pig', name: 'หมูชมพู', icon: '🐷', color: '#d94f97' },
+  ];
+
+  const data = { GROUPS, TILES, LUCKS, FATES, CHARS };
   if (typeof module !== 'undefined') module.exports = data;
   else root.DATA = data;
 })(this);

@@ -223,7 +223,93 @@ function makeBuilding(level, color, dark) {
   return g;
 }
 
-function makePawn(color) {
+// ตัวละครสัตว์น่ารัก: ลำตัวเป็นสีผู้เล่น หัวเป็นสีตามสัตว์ (หันหน้าไปทาง +z)
+function makeCharacter(color, key) {
+  const HEAD = { bear: '#9a6236', bunny: '#f6f1ea', frog: '#62c24d', cat: '#f2993e', penguin: '#2b2b36', pig: '#ffadc4' }[key];
+  const g = new THREE.Group();
+  const M = (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.3, ...o });
+  const S = (r) => new THREE.SphereGeometry(r, 20, 14);
+  const part = (geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.scale.set(sx, sy, sz);
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  const shirt = M(color);
+  const skin = M(HEAD);
+  const dark = M('#1b1b1b', { roughness: 0.2, clearcoat: 1 });
+  const white = M('#ffffff');
+  const pink = M('#ff8fb0');
+  // ฐานวงกลมสีผู้เล่น
+  part(new THREE.CylinderGeometry(0.42, 0.45, 0.07, 28), M(color, { clearcoat: 1, roughness: 0.3 }), 0, 0.035, 0);
+  // เท้า ตัว แขน
+  part(S(0.11), skin, -0.14, 0.13, 0.1, 1, 0.7, 1.3);
+  part(S(0.11), skin, 0.14, 0.13, 0.1, 1, 0.7, 1.3);
+  part(S(0.3), key === 'penguin' ? skin : shirt, 0, 0.5, 0, 1, 1.15, 0.9);
+  part(S(0.085), key === 'penguin' ? skin : shirt, -0.32, 0.52, 0.03, 1, 1.6, 1).rotation.z = 0.35;
+  part(S(0.085), key === 'penguin' ? skin : shirt, 0.32, 0.52, 0.03, 1, 1.6, 1).rotation.z = -0.35;
+  // หัว
+  part(S(0.31), skin, 0, 1.02, 0, 1, 0.92, 0.96);
+  const eyes = () => [-0.11, 0.11].forEach((x) => {
+    part(S(0.05), dark, x, 1.06, 0.26);
+    part(S(0.016), white, x + 0.015, 1.08, 0.305);
+  });
+  if (key === 'bear') {
+    eyes();
+    [-0.22, 0.22].forEach((x) => { part(S(0.11), skin, x, 1.27, -0.02); part(S(0.06), M('#d9a46a'), x, 1.27, 0.05); });
+    part(S(0.13), M('#e8c9a0'), 0, 0.97, 0.24, 1, 0.8, 0.8);
+    part(S(0.04), dark, 0, 1.0, 0.33, 1.3, 0.9, 0.8);
+  } else if (key === 'bunny') {
+    eyes();
+    [-0.12, 0.12].forEach((x) => { part(S(0.1), skin, x, 1.46, 0, 0.85, 2.6, 0.55); part(S(0.06), pink, x, 1.46, 0.03, 0.7, 2.6, 0.4); });
+    part(S(0.04), pink, 0, 0.99, 0.3);
+    [-0.2, 0.2].forEach((x) => part(S(0.05), M('#ffb3c6'), x, 0.97, 0.24, 1, 0.7, 0.4));
+  } else if (key === 'cat') {
+    eyes();
+    [-0.19, 0.19].forEach((x) => {
+      const ear = part(new THREE.ConeGeometry(0.11, 0.24, 4), skin, x, 1.3, 0);
+      ear.rotation.z = x > 0 ? -0.3 : 0.3;
+      ear.rotation.y = Math.PI / 4;
+    });
+    part(S(0.035), pink, 0, 0.99, 0.3, 1.2, 0.8, 0.8);
+    [-1, 1].forEach((d) => [0, 1].forEach((k) => {
+      const w = part(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), dark, d * 0.25, 0.97 - k * 0.04, 0.24);
+      w.rotation.z = Math.PI / 2 + d * (k ? -0.15 : 0.15);
+    }));
+    const tail = part(new THREE.TorusGeometry(0.14, 0.04, 8, 14, Math.PI * 1.3), skin, 0, 0.35, -0.3);
+    tail.rotation.y = Math.PI / 2;
+  } else if (key === 'frog') {
+    [-0.15, 0.15].forEach((x) => {
+      part(S(0.11), skin, x, 1.27, 0.05);
+      part(S(0.085), white, x, 1.28, 0.1);
+      part(S(0.045), dark, x, 1.28, 0.18);
+    });
+    part(new THREE.TorusGeometry(0.1, 0.012, 6, 14, Math.PI), dark, 0, 0.98, 0.29).rotation.z = Math.PI;
+    [-0.2, 0.2].forEach((x) => part(S(0.045), pink, x, 0.98, 0.25, 1, 0.7, 0.4));
+  } else if (key === 'penguin') {
+    eyes();
+    part(S(0.2), white, 0, 0.98, 0.14, 1, 0.8, 0.8);
+    part(S(0.2), white, 0, 0.45, 0.17, 1, 1.5, 0.7);
+    const beak = part(new THREE.ConeGeometry(0.06, 0.13, 10), M('#ff9f1c'), 0, 0.99, 0.33);
+    beak.rotation.x = Math.PI / 2;
+    const scarf = part(new THREE.TorusGeometry(0.22, 0.06, 10, 24), shirt, 0, 0.76, 0.02);
+    scarf.rotation.x = Math.PI / 2;
+  } else {
+    eyes();
+    [-0.2, 0.2].forEach((x) => {
+      const ear = part(new THREE.ConeGeometry(0.1, 0.17, 4), skin, x, 1.27, 0.02);
+      ear.rotation.z = x > 0 ? -0.5 : 0.5;
+    });
+    part(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 16), M('#ff86a8'), 0, 0.97, 0.3, 1, 0.8, 1).rotation.x = Math.PI / 2;
+    [-0.035, 0.035].forEach((x) => part(S(0.017), dark, x, 0.97, 0.345));
+  }
+  return g;
+}
+
+function makePawn(color, key) {
+  if (key) return makeCharacter(color, key);
   const pts = [[0, 0], [0.38, 0], [0.4, 0.05], [0.37, 0.12], [0.2, 0.3], [0.13, 0.55], [0.12, 0.68], [0, 0.68]]
     .map(([r, y]) => new THREE.Vector2(r, y));
   const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.12 });
@@ -483,9 +569,9 @@ export function createBoard(canvas, tiles, groups) {
     while (pawns.length > players.length) { const p = pawns.pop(); scene.remove(p.mesh); }
     players.forEach((pl, id) => {
       let p = pawns[id];
-      if (!p || p.color !== pl.color) {
+      if (!p || p.color !== pl.color || p.key !== pl.char) {
         if (p) scene.remove(p.mesh);
-        p = { mesh: makePawn(pl.color), color: pl.color, tile: positions[id], visible: true, move: null, dest: null };
+        p = { mesh: makePawn(pl.color, pl.char), color: pl.color, key: pl.char, tile: positions[id], visible: true, move: null, dest: null };
         pawns[id] = p;
         scene.add(p.mesh);
         p.mesh.position.copy(tilePoint(positions[id]));
@@ -504,6 +590,8 @@ export function createBoard(canvas, tiles, groups) {
     p.tile = tile;
     const from = p.mesh.position.clone();
     layoutPawns();
+    const dx = p.dest.x - from.x, dz = p.dest.z - from.z;
+    if (Math.hypot(dx, dz) > 0.05) p.mesh.rotation.y = Math.atan2(dx, dz);
     p.move = reduced ? null : { from, t: 0, ms, hop };
     if (!p.move) p.mesh.position.copy(p.dest);
   }

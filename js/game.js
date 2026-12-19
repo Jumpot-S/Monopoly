@@ -27,7 +27,7 @@
     return {
       opt,
       players: players.map((p, id) => ({
-        id, name: p.name, color: p.color, bot: !!p.bot,
+        id, name: p.name, color: p.color, char: p.char, icon: p.icon, bot: !!p.bot,
         cash: opt.startCash, pos: 0, jail: 0, passes: 0, shield: 0, dark: 0, out: false,
       })),
       owned: {}, // ช่อง -> { owner, level }

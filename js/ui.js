@@ -1,7 +1,7 @@
 import { createBoard } from './board3d.js';
 
 (function () {
-  const { GROUPS, TILES } = DATA;
+  const { GROUPS, TILES, CHARS } = DATA;
   const baht = (n) => Game.baht(n);
   const G = Game;
   const $ = (q) => document.querySelector(q);
@@ -10,8 +10,7 @@ import { createBoard } from './board3d.js';
     get(k, d) { try { return JSON.parse(localStorage.getItem('rich.' + k)) ?? d; } catch { return d; } },
     set(k, v) { try { v === null ? localStorage.removeItem('rich.' + k) : localStorage.setItem('rich.' + k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } },
   };
-  const COLORS = ['#e23b3b', '#2f7fe0', '#27a45c', '#f59331', '#8e4fc4', '#d94f97'];
-  const chip = (p) => `<i class="chip" style="--c:${p.color}"></i>`;
+  const chip = (p) => `<i class="chip" style="--c:${p.color}">${p.icon || ''}</i>`;
 
   const DEFAULT_NAMES = TILES.map((t) => t.name);
   const applyNames = () => {
@@ -611,9 +610,16 @@ import { createBoard } from './board3d.js';
     };
   }
   let roster = store.get('roster', [{ name: 'ผู้เล่น 1' }, { name: 'ผู้เล่น 2', bot: true }]);
+  // ให้ทุกคนมีตัวละครไม่ซ้ำกัน
+  function fixChars() {
+    const used = new Set();
+    roster.forEach((r) => { if (Number.isInteger(r.char) && CHARS[r.char] && !used.has(r.char)) used.add(r.char); else r.char = -1; });
+    roster.forEach((r) => { if (r.char < 0) { r.char = CHARS.findIndex((_, k) => !used.has(k)); used.add(r.char); } });
+  }
   function renderRoster() {
+    fixChars();
     $('#player-rows').innerHTML = roster.map((r, i) => `<div class="player-row" data-i="${i}">
-      <span class="pawn">${ART.pawn(COLORS[i])}</span>
+      <button type="button" class="char" data-char="${i}" data-cur="${r.char}" style="--c:${CHARS[r.char].color}" aria-label="เปลี่ยนตัวละคร ${esc(CHARS[r.char].name)}" title="${esc(CHARS[r.char].name)} (กดเพื่อเปลี่ยน)"><span>${CHARS[r.char].icon}</span></button>
       <input type="text" maxlength="14" value="${esc(r.name)}" placeholder="ชื่อผู้เล่น ${i + 1}" aria-label="ชื่อผู้เล่น ${i + 1}">
       <label><input type="checkbox"${r.bot ? ' checked' : ''}> บอท</label>
       <button type="button" class="btn small" aria-label="ลบผู้เล่น"${roster.length <= 2 ? ' disabled' : ''}>✕</button></div>`).join('');
@@ -623,18 +629,29 @@ import { createBoard } from './board3d.js';
     roster = [...document.querySelectorAll('.player-row')].map((row) => ({
       name: row.querySelector('input[type=text]').value.trim(),
       bot: row.querySelector('input[type=checkbox]').checked,
+      char: +row.querySelector('.char').dataset.cur,
     }));
   }
   $('#player-rows').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     readRoster();
+    if (b.classList.contains('char')) {
+      const row = roster[+b.closest('.player-row').dataset.i];
+      const taken = new Set(roster.map((r) => r.char));
+      for (let k = 1; k <= CHARS.length; k++) {
+        const n = (row.char + k) % CHARS.length;
+        if (!taken.has(n)) { row.char = n; break; }
+      }
+      renderRoster();
+      return;
+    }
     roster.splice(+b.closest('.player-row').dataset.i, 1);
     renderRoster();
   });
   $('#btn-add').onclick = () => {
     readRoster();
-    roster.push({ name: '' });
+    roster.push({ name: '', char: -1 });
     renderRoster();
   };
   $('#setup-form').onsubmit = (e) => {
@@ -642,7 +659,7 @@ import { createBoard } from './board3d.js';
     readRoster();
     store.set('roster', roster);
     Net.close();
-    enterGame(G.rollOpening(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: COLORS[i] })), readOpts(e.target))));
+    enterGame(G.rollOpening(G.newGame(roster.map((r, i) => ({ ...r, name: r.name || `ผู้เล่น ${i + 1}`, color: CHARS[r.char].color, char: CHARS[r.char].key, icon: CHARS[r.char].icon })), readOpts(e.target))));
   };
 
   /* ---------- ออนไลน์ ---------- */
@@ -653,7 +670,7 @@ import { createBoard } from './board3d.js';
   function renderLobby() {
     const host = Net.role === 'host';
     $('#lobby-code').textContent = Net.code || '-----';
-    $('#lobby-list').innerHTML = lobby.players.map((p, i) => `<li style="--c:${COLORS[i]}"><span class="grow">${esc(p.name)}${p.bot ? ' 🤖' : ''}
+    $('#lobby-list').innerHTML = lobby.players.map((p, i) => `<li style="--c:${CHARS[i].color}"><span class="grow">${CHARS[i].icon} ${esc(p.name)}${p.bot ? ' 🤖' : ''}
       ${i === 0 ? '<small>(โฮสต์)</small>' : ''}${i === lobby.you ? '<small> (คุณ)</small>' : ''}</span>
       ${host && i > 0 ? `<button type="button" class="btn small" data-kick="${i}" aria-label="เอาออก">✕</button>` : ''}</li>`).join('');
     $('#lobby-opts').hidden = !host;
@@ -802,7 +819,7 @@ import { createBoard } from './board3d.js';
   $('#btn-start').onclick = () => {
     if (Net.role !== 'host' || lobby.players.length < 2) return;
     const opt = readOpts($('#lobby-opts'));
-    const state = G.rollOpening(G.newGame(lobby.players.map((p, i) => ({ name: p.name, bot: p.bot, color: COLORS[i] })), opt));
+    const state = G.rollOpening(G.newGame(lobby.players.map((p, i) => ({ name: p.name, bot: p.bot, color: CHARS[i].color, char: CHARS[i].key, icon: CHARS[i].icon })), opt));
     seats = lobby.players.map((p) => p.conn || null);
     Net.conns = new Map(seats.map((c, i) => [i, c]).filter(([, c]) => c));
     seats.forEach((c, i) => { if (c) Net.sendTo(c, { t: 'start', state, you: i }); });
