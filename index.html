@@ -106,6 +106,9 @@
     <header class="topbar">
       <button id="btn-menu" class="icon-btn" aria-label="เมนู">☰</button>
       <span id="status"></span>
+      <button id="btn-log" class="icon-btn" aria-label="เหตุการณ์ล่าสุด" title="เหตุการณ์ล่าสุด">📋</button>
+      <button type="button" id="btn-lands" class="icon-btn" aria-label="โฉนดของฉัน / สร้างตึก" title="โฉนดของฉัน / สร้างตึก">📜</button>
+      <button type="button" id="emo-toggle" class="icon-btn" aria-label="ส่งอีโมจิ" title="ส่งอีโมจิ">😄</button>
       <button id="btn-view" class="icon-btn" aria-label="รีเซ็ตมุมกล้อง" title="รีเซ็ตมุมกล้อง">🎥</button>
       <button id="btn-sound" class="icon-btn" aria-label="เสียง">🔊</button>
       <button id="btn-full" class="icon-btn" aria-label="เต็มจอ">⛶</button>
@@ -120,12 +123,11 @@
           <div id="event" hidden></div>
         </div>
         <div id="floats" aria-live="polite"></div>
-        <div id="emotes"><div id="emo-list" hidden></div><button type="button" id="emo-toggle" aria-label="ส่งอีโมจิ">😄</button></div>
+        <div id="emo-list" hidden></div>
         <div id="actions"></div>
         <p id="gl-error" hidden>เครื่องนี้แสดงภาพ 3 มิติ (WebGL) ไม่ได้ ลองเปิดด้วย Chrome หรือ Safari รุ่นใหม่</p>
       </section>
       <aside>
-        <button type="button" id="btn-lands" class="btn">📜 โฉนดของฉัน / สร้างตึก</button>
         <ol id="players"></ol>
         <details id="log-box"><summary>เหตุการณ์ล่าสุด</summary><ul id="log"></ul></details>
       </aside>

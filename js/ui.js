@@ -237,7 +237,8 @@ import { createBoard } from './board3d.js';
     $('#status').textContent = `${Net.role !== 'off' ? '🌐 ' + Net.code + ' · ' : ''}รอบ ${S.round}${S.opt.rounds ? '/' + S.opt.rounds : ''}` +
       (S.opt.minutes ? ` · ${left ? `เหลือ ${left} นาที` : 'รอบสุดท้าย!'}` : '');
     $('#pot').innerHTML = S.opt.jackpot ? `<small>กองกลาง</small>${baht(S.pot)}` : '';
-    $('#players').innerHTML = S.players.map((q) => `<li class="${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
+    const SPOTS = { 2: ['bl', 'tr'], 3: ['bl', 'tl', 'tr'], 4: ['bl', 'tl', 'tr', 'br'], 5: ['bl', 'tl', 'tr', 'mr', 'br'], 6: ['bl', 'ml', 'tl', 'tr', 'mr', 'br'] };
+    $('#players').innerHTML = S.players.map((q) => `<li class="pp-${(SPOTS[S.players.length] || SPOTS[6])[q.id]} ${q.id === S.turn ? 'active' : ''}${q.out ? ' out' : ''}"><button type="button" data-p="${q.id}" style="--c:${q.color}">
       <b>${chip(q)} ${esc(q.name)}${q.bot ? ' 🤖' : ''}${Net.role !== 'off' && q.id === Net.me ? ' (คุณ)' : ''}</b><span class="cash">${q.out ? 'ล้มละลาย' : baht(q.cash)}</span>
       <small>โฉนด ${G.propsOf(S, q.id).length} · รวม ${baht(q.out ? 0 : G.worth(S, q.id))}${q.jail ? ' · 🚔' : ''}${q.passes ? ` · 🎫×${q.passes}` : ''}${q.shield ? ` · 🛡️×${q.shield}` : ''}${q.dark > 0 ? ' · 💡ดับ' : ''}</small></button></li>`).join('');
     const ev = S.event;
@@ -891,6 +892,7 @@ import { createBoard } from './board3d.js';
     const b = e.target.closest('button[data-e]');
     if (b) { sendEmote(b.dataset.e); $('#emo-list').hidden = true; }
   });
+  $('#btn-log').onclick = () => modal(`<h2>📋 เหตุการณ์ล่าสุด</h2><ul class="logm">${$('#log').innerHTML}</ul>`, [['ปิด', () => {}, true]], true, 'log');
   $('#btn-lands').onclick = () => lands(Net.role === 'off' ? S.turn : Net.me);
 
   $('#btn-names').onclick = () => {

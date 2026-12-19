@@ -336,7 +336,7 @@ const UP = {
 const Y = new THREE.Vector3(0, 1, 0);
 
 export function createBoard(canvas, tiles, groups) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   const coarse = matchMedia('(pointer: coarse)').matches;
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, coarse ? 1.75 : 2));
   renderer.shadowMap.enabled = true;
@@ -365,8 +365,7 @@ export function createBoard(canvas, tiles, groups) {
     pm.dispose();
     sky.geometry.dispose();
   }
-  scene.background = new THREE.Color('#2a1a10');
-  scene.fog = new THREE.Fog('#2a1a10', 40, 90);
+  renderer.setClearColor(0x000000, 0); // พื้นหลังโปร่งใส ให้เห็นสีฉากจาก CSS (เต็มจอ ไม่มีโต๊ะ)
   const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 200);
 
   scene.add(new THREE.HemisphereLight('#fff4e0', '#8a6a4a', 0.45));
@@ -380,11 +379,20 @@ export function createBoard(canvas, tiles, groups) {
   scene.add(sun);
 
   // โต๊ะไม้ และฐานกระดาน
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshBasicMaterial({ map: woodTexture() }));
-  table.rotation.x = -Math.PI / 2;
-  table.position.y = -0.62;
-  table.receiveShadow = true;
-  scene.add(table);
+  // เงานุ่ม ๆ ใต้กระดานให้ดูลอยอยู่บนฉาก
+  {
+    const c = canvasOf(256, 256);
+    const x = c.getContext('2d');
+    const gr = x.createRadialGradient(128, 128, 60, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(0,0,0,0.55)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 256, 256);
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(H * 2 + 9, H * 2 + 9), new THREE.MeshBasicMaterial({ map: srgb(new THREE.CanvasTexture(c)), transparent: true, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = -0.62;
+    scene.add(sh);
+  }
   const gold = new THREE.MeshPhysicalMaterial({ color: '#d9960f', metalness: 0.85, roughness: 0.3, clearcoat: 0.5, clearcoatRoughness: 0.15, envMapIntensity: 0.9 });
   const rim = new THREE.Mesh(new THREE.BoxGeometry(H * 2 + 1.8, 0.6, H * 2 + 1.8), gold);
   rim.position.y = -0.32;
@@ -636,16 +644,17 @@ export function createBoard(canvas, tiles, groups) {
   }
 
   /* ---------- กล้อง ---------- */
-  const view = { yaw: 0, pitch: 0.95, dist: 30 };
-  const DEF = { yaw: 0, pitch: 0.95 };
-  const target = new THREE.Vector3(0, 0.3, 0.6);
+  const DEF = { yaw: Math.PI / 4, pitch: 0.66 }; // วางกระดานแนวเฉียง 45° เห็นมุมเริ่มต้นอยู่ด้านล่าง
+  const view = { yaw: DEF.yaw, pitch: DEF.pitch, dist: 30 };
+  const target = new THREE.Vector3(1.1, 0.3, 1.1);
   let size = { w: 1, h: 1 };
   function fit() {
     const a = size.w / size.h;
     const tv = Math.tan((camera.fov * Math.PI) / 360);
-    const dh = (H + 1.8) / (tv * a);
-    const dv = (H * Math.sin(view.pitch) + 3.2) / tv;
-    view.dist = Math.max(dh * 1.1, dv * 1.05);
+    const k = Math.abs(Math.sin(view.yaw)) + Math.abs(Math.cos(view.yaw));
+    const dh = ((H + 1.4) * k) / (tv * a);
+    const dv = ((H + 1.4) * k * Math.sin(view.pitch) + (size.h < 520 ? 4 : 1.8)) / tv;
+    view.dist = Math.max(dh * 1.02, dv * 1.02);
   }
   function placeCamera() {
     const cp = Math.cos(view.pitch);
@@ -677,7 +686,7 @@ export function createBoard(canvas, tiles, groups) {
     const dy = e.clientY - down.y;
     if (!down.moved && Math.hypot(dx, dy) < 8) return;
     down.moved = true;
-    view.yaw = Math.max(-0.7, Math.min(0.7, view.yaw - dx * 0.005));
+    view.yaw = Math.max(DEF.yaw - 0.7, Math.min(DEF.yaw + 0.7, view.yaw - dx * 0.005));
     view.pitch = Math.max(0.55, Math.min(1.3, view.pitch + dy * 0.004));
     down.x = e.clientX;
     down.y = e.clientY;

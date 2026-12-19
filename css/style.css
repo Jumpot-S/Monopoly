@@ -93,7 +93,6 @@ aside { flex: none; }
 .flip.luck { background: #ffe9d0; }
 .flip.fate { background: #e2effb; }
 @keyframes flip { from { transform: perspective(600px) rotateY(90deg) scale(.7); } to { transform: none; } }
-#btn-lands { width: 100%; margin-bottom: 8px; }
 #players li.out button { opacity: .45; }
 .cash { font-size: 20px; font-weight: 600; color: var(--gold); }
 
@@ -104,20 +103,64 @@ aside { flex: none; }
 #players li.active button { border-color: var(--gold); border-left-color: var(--c); background: #7d5233; }
 #players b { display: block; font-weight: 600; overflow-wrap: anywhere; font-size: 14px; }
 #players small { display: block; opacity: .8; font-size: 12px; }
-#btn-lands { margin-bottom: 6px; min-height: 40px; }
 #log-box { display: none; margin-top: 10px; background: #0004; border-radius: 12px; padding: 8px 12px; font-size: 14px; }
 #log { list-style: none; padding: 0; max-height: 240px; overflow: auto; }
 
-@media (min-width: 900px) and (orientation: landscape) {
-  .layout { flex-direction: row; }
-  aside { width: 320px; overflow: auto; }
-  #players { flex-direction: column; overflow: visible; }
-  #players li { flex: none; }
-  #btn-lands { width: 100%; }
-  #log-box { display: block; }
+/* เต็มจอ: ฉาก 3D คลุมทั้งหน้าจอ แถบต่าง ๆ ลอยทับ */
+#game { padding: 0; gap: 0; position: relative; }
+.topbar { position: absolute; z-index: 6; top: max(6px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); pointer-events: none; gap: 5px; }
+.topbar > * { pointer-events: auto; }
+.topbar .icon-btn { background: #1c0f07b8; backdrop-filter: blur(4px); width: 42px; height: 42px; font-size: 19px; }
+@media (max-width: 480px) { .topbar .icon-btn { width: 36px; height: 36px; font-size: 16px; border-radius: 10px; } .topbar { gap: 3px; } }
+#status { flex: 1; background: none; text-shadow: 0 1px 4px #000a; pointer-events: none; min-width: 0; }
+.layout { position: absolute; inset: 0; display: block; }
+#stage { position: absolute; inset: 0; border-radius: 0; background: radial-gradient(ellipse at 50% 45%, #4a7fb5 0%, #25456f 45%, #101d33 100%); }
+#hud { top: calc(max(6px, env(safe-area-inset-top)) + 48px); }
+#emo-list { position: absolute; z-index: 7; top: calc(max(6px, env(safe-area-inset-top)) + 50px); right: max(8px, env(safe-area-inset-right)); }
+#actions { bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5; }
+#floats { inset: auto 0 84px 0; }
+.logm { list-style: none; padding: 0; margin: 6px 0; max-height: 55vh; overflow: auto; text-align: left; font-size: 14px; }
+.logm li { padding: 3px 0; border-bottom: 1px solid #0001; }
+#log-box { display: none; }
+aside { position: absolute; z-index: 4; inset: 0; pointer-events: none; }
+#players { list-style: none; margin: 0; padding: 0; }
+#players li { pointer-events: auto; position: absolute; }
+#players button { background: #1c0f07c8; backdrop-filter: blur(4px); }
+#players li.active button { background: #7d5233e8; }
+/* แนวนอน: การ์ดผู้เล่นอยู่มุมจอ แบบเกมเศรษฐีบนมือถือ */
+@media (orientation: landscape) and (min-width: 640px) {
+  #players li { width: 196px; }
+  .pp-bl { left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom)); }
+  .pp-br { right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); }
+  .pp-tl { left: max(8px, env(safe-area-inset-left)); top: calc(max(6px, env(safe-area-inset-top)) + 52px); }
+  .pp-tr { right: max(8px, env(safe-area-inset-right)); top: calc(max(6px, env(safe-area-inset-top)) + 52px); }
+  .pp-ml { left: max(8px, env(safe-area-inset-left)); top: 50%; translate: 0 -50%; }
+  .pp-mr { right: max(8px, env(safe-area-inset-right)); top: 50%; translate: 0 -50%; }
+  #players li.active { scale: 1.06; }
 }
-
-/* แถบวิ่งเลือกเลข */
+@media (orientation: landscape) and (max-height: 520px) {
+  #players li { width: 150px; }
+  #players button { padding: 3px 8px; }
+  #players b { font-size: 12px; }
+  #players .cash { font-size: 16px; }
+  #players small { display: none; }
+  #hud { padding: 3px 10px; top: 8px; }
+  #turn-name { font-size: 14px; }
+  #message, #pot { display: none; }
+  #status { visibility: hidden; }
+}
+/* แนวตั้ง: แถบผู้เล่นด้านล่าง */
+@media (orientation: portrait), (max-width: 639px) {
+  aside { inset: auto 0 0 0; padding: 0 6px max(6px, env(safe-area-inset-bottom)); }
+  #players { display: flex; gap: 6px; overflow-x: auto; pointer-events: auto; }
+  #players li { position: static; flex: 0 0 122px; }
+  #players button { padding: 4px 8px; }
+  #players b { font-size: 13px; }
+  #players .cash { font-size: 17px; }
+  #players small { display: none; }
+  #actions { bottom: 84px; }
+  #floats { bottom: 150px; }
+}
 
 ul.open { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 4px; }
 ul.open li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 12px; background: #fff7dc; border: 2px solid #f0c75a; }
@@ -126,8 +169,6 @@ ul.open li.win { background: #ffd75e; border-color: #c88a10; font-weight: 700; }
 /* เหตุการณ์เมือง + อีโมจิ */
 #event { margin-top: 6px; padding: 4px 12px; border-radius: 99px; font-size: 13px; font-weight: 600; background: linear-gradient(#ffd75e, #f0a920); color: #3b2417; box-shadow: 0 2px 0 #8a5d12; text-align: center; }
 #event[hidden], #emo-list[hidden] { display: none; }
-#emotes { position: absolute; left: 10px; bottom: 10px; z-index: 4; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-#emo-toggle { width: 46px; height: 46px; border-radius: 50%; border: 3px solid var(--gold); background: var(--paper); font-size: 24px; cursor: pointer; box-shadow: 0 3px 0 #7a5410; }
 #emo-list { display: flex; gap: 4px; padding: 6px; border-radius: 99px; background: var(--paper); box-shadow: 0 3px 10px #0005; }
 #emo-list button { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; font-size: 24px; cursor: pointer; }
 #emo-list button:active { transform: scale(1.25); }
