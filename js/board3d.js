@@ -645,16 +645,18 @@ export function createBoard(canvas, tiles, groups) {
 
   /* ---------- กล้อง ---------- */
   const DEF = { yaw: Math.PI / 4, pitch: 0.66 }; // วางกระดานแนวเฉียง 45° เห็นมุมเริ่มต้นอยู่ด้านล่าง
+  let userMoved = false;
   const view = { yaw: DEF.yaw, pitch: DEF.pitch, dist: 30 };
-  const target = new THREE.Vector3(1.1, 0.3, 1.1);
+  const target = new THREE.Vector3(2, 0.3, 2);
   let size = { w: 1, h: 1 };
   function fit() {
     const a = size.w / size.h;
     const tv = Math.tan((camera.fov * Math.PI) / 360);
     const k = Math.abs(Math.sin(view.yaw)) + Math.abs(Math.cos(view.yaw));
-    const dh = ((H + 1.4) * k) / (tv * a);
-    const dv = ((H + 1.4) * k * Math.sin(view.pitch) + (size.h < 520 ? 4 : 1.8)) / tv;
-    view.dist = Math.max(dh * 1.02, dv * 1.02);
+    const m = a > 1.4 ? 0.8 : 1.4; // จอกว้างให้กระดานเกือบเต็มความกว้าง
+    const dh = ((H + m) * k) / (tv * a);
+    const dv = ((H + m) * k * Math.sin(view.pitch) + (size.h < 520 ? 3 : a > 1.4 ? 2.4 : 1.8)) / tv;
+    view.dist = Math.max(dh * 1.0, dv * 1.0);
   }
   function placeCamera() {
     const cp = Math.cos(view.pitch);
@@ -670,10 +672,12 @@ export function createBoard(canvas, tiles, groups) {
     renderer.setSize(size.w, size.h, false);
     camera.aspect = size.w / size.h;
     camera.updateProjectionMatrix();
+    DEF.pitch = camera.aspect > 1.4 ? 0.5 : 0.66;
+    if (!userMoved) view.pitch = DEF.pitch;
     fit();
     placeCamera();
   }
-  function resetView() { view.yaw = DEF.yaw; view.pitch = DEF.pitch; fit(); placeCamera(); }
+  function resetView() { userMoved = false; view.yaw = DEF.yaw; view.pitch = DEF.pitch; fit(); placeCamera(); }
 
   /* ---------- ควบคุม ---------- */
   const ray = new THREE.Raycaster();
@@ -686,6 +690,7 @@ export function createBoard(canvas, tiles, groups) {
     const dy = e.clientY - down.y;
     if (!down.moved && Math.hypot(dx, dy) < 8) return;
     down.moved = true;
+    userMoved = true;
     view.yaw = Math.max(DEF.yaw - 0.7, Math.min(DEF.yaw + 0.7, view.yaw - dx * 0.005));
     view.pitch = Math.max(0.55, Math.min(1.3, view.pitch + dy * 0.004));
     down.x = e.clientX;
